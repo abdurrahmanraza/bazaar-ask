@@ -1,0 +1,164 @@
+version: 1
+company: BazaarPlus
+currency: INR
+currency_display:
+  unit_1: lakh (1,00,000)
+  unit_2: crore (1,00,00,000)
+
+business_terms:
+  sales: "Net sales = total after discounts, minus returns. Return value = returns.qty * sale_items.unit_price attributed to returns.returned_at."
+  net_sales_rule: "NEVER sum sales.total when joining sale_items (it double-counts multi-item bills). Use SUM(sales.total) only when NOT joining sale_items; use SUM(sale_items.qty * sale_items.unit_price) when joining sale_items."
+  last_week: "Monday to Sunday of the previous calendar week relative to CURRENT_DATE (or the latest full week in the dataset if CURRENT_DATE is beyond dataset)."
+  financial_year: "Indian Financial Year, April 1 to March 31 (e.g. FY 2026-27 = 2026-04-01 to 2027-03-31)."
+  margin: "(Net sales - cost of goods) / Net sales, where cost of goods = SUM(sale_items.qty * products.cost_price)."
+  privacy: "Customer phone and email are strictly excluded. For customer-level queries, only customer_id (customers.id), loyalty_tier, city, and joined_on are allowed."
+
+tables:
+  stores:
+    description: "12 BazaarPlus retail stores across Pune, Mumbai, and Hyderabad"
+    columns:
+      id: "integer PK"
+      name: "text (e.g. BazaarPlus Baner, BazaarPlus Andheri)"
+      city: "text (Pune, Mumbai, Hyderabad)"
+      region: "text (West, South)"
+      opened_on: "date"
+      size_sqft: "integer"
+
+  products:
+    description: "400 retail products across 12 categories and 10 brands"
+    columns:
+      id: "integer PK"
+      name: "text"
+      category: "text"
+      brand: "text"
+      cost_price: "numeric(10,2)"
+      list_price: "numeric(10,2)"
+
+  customers:
+    description: "20,000 loyalty customers (PII columns phone and email are strictly excluded)"
+    columns:
+      id: "integer PK"
+      loyalty_tier: "text (Bronze, Silver, Gold, Platinum)"
+      city: "text"
+      joined_on: "date"
+
+  promotions:
+    description: "25 promotional discount campaigns"
+    columns:
+      id: "integer PK"
+      name: "text"
+      category: "text"
+      store_ids: "integer[]"
+      start_date: "date"
+      end_date: "date"
+      discount_pct: "numeric(5,2)"
+
+  sales:
+    description: "Sales transactions (~18 months: 2025-06-01 to 2026-11-30)"
+    columns:
+      id: "bigint PK"
+      store_id: "integer FK -> stores.id"
+      customer_id: "integer FK -> customers.id"
+      sold_at: "timestamp"
+      total: "numeric(12,2) (order total after discounts, before returns)"
+      discount: "numeric(10,2)"
+
+  sale_items:
+    description: "Line items per sale (1-6 items per sale)"
+    columns:
+      sale_id: "bigint FK -> sales.id"
+      product_id: "integer FK -> products.id"
+      qty: "integer"
+      unit_price: "numeric(10,2) (price after item discount)"
+
+  returns:
+    description: "Returned items (~3% baseline)"
+    columns:
+      id: "bigint PK"
+      sale_id: "bigint FK -> sales.id"
+      product_id: "integer FK -> products.id"
+      qty: "integer"
+      reason: "text"
+      returned_at: "timestamp"
+
+  store_events:
+    description: "Operational events affecting stores"
+    columns:
+      id: "integer PK"
+      store_id: "integer FK -> stores.id"
+      date: "date"
+      type: "text (closure, renovation, power cut, staff shortage)"
+      note: "text"
+
+  footfall:
+    description: "Daily visitor counts per store"
+    columns:
+      store_id: "integer FK -> stores.id"
+      date: "date"
+      visitors: "integer"
+
+metrics:
+  net_sales:
+    label: "Net Sales (INR)"
+    description: "Total sales after discounts, minus returns (attributed to returned_at)."
+    sql_store_or_date_level: |
+      (
+        SELECT COALESCE(SUM(s.total), 0)
+        FROM sales s
+        WHERE s.sold_at >= :start AND s.sold_at < :end
+      ) - (
+        SELECT COALESCE(SUM(r.qty * si.unit_price), 0)
+        FROM returns r
+        JOIN sale_items si ON si.sale_id = r.sale_id AND si.product_id = r.product_id
+        WHERE r.returned_at >= :start AND r.returned_at < :end
+      )
+    sql_item_or_category_level: |
+      SUM(si.qty * si.unit_price) - COALESCE(SUM(r.qty * si.unit_price), 0)
+
+  gross_margin:
+    label: "Gross Margin (%)"
+    description: "(Net sales - cost of goods) / Net sales, expressed as a ratio or percentage."
+    sql: |
+      ROUND(
+        (
+          (SUM(si.qty * si.unit_price) - COALESCE(SUM(r.qty * si.unit_price), 0))
+          - SUM((si.qty - COALESCE(r.qty, 0)) * p.cost_price)
+        )
+        / NULLIF(SUM(si.qty * si.unit_price) - COALESCE(SUM(r.qty * si.unit_price), 0), 0)
+        * 100,
+        2
+      )
+
+  average_basket_value:
+    label: "Average Basket Value (INR)"
+    description: "Net sales divided by distinct number of sales."
+    sql: "ROUND(net_sales / NULLIF(COUNT(DISTINCT s.id), 0), 2)"
+
+  conversion_rate:
+    label: "Conversion Rate (%)"
+    description: "Distinct sales divided by total footfall visitors, multiplied by 100."
+    sql: "ROUND(COUNT(DISTINCT s.id)::numeric / NULLIF(SUM(f.visitors), 0) * 100, 2)"
+
+  return_rate:
+    label: "Return Rate (%)"
+    description: "Returned quantity divided by sold quantity, multiplied by 100."
+    sql: "ROUND(COALESCE(SUM(r.qty), 0)::numeric / NULLIF(SUM(si.qty), 0) * 100, 2)"
+
+dimensions:
+  store: "stores.name (and stores.id)"
+  city: "stores.city (Pune, Mumbai, Hyderabad)"
+  region: "stores.region"
+  category: "products.category"
+  brand: "products.brand"
+  product: "products.name (and products.id)"
+  date: "DATE_TRUNC('day' | 'week' | 'month', sales.sold_at)"
+  loyalty_tier: "customers.loyalty_tier"
+
+sql_guidelines:
+  - "Use PostgreSQL 16 syntax."
+  - "Always alias expressions cleanly (e.g. net_sales, margin_pct, store_name)."
+  - "Never use SELECT *; always list explicit columns."
+  - "Never query customers.phone or customers.email."
+  - "When joining returns to sale_items, join on BOTH r.sale_id = si.sale_id AND r.product_id = si.product_id."
+  - "Prefer CTEs (WITH ... SELECT) when combining sales and returns by store/date/category so neither side is multiplied."
+  - "Always include an ORDER BY for rankings and trends, and LIMIT <= 10000."

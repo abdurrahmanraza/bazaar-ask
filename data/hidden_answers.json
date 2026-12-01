@@ -1,0 +1,60 @@
+{
+  "datasetWindow": {
+    "startDate": "2025-06-01",
+    "endDate": "2026-11-30"
+  },
+  "anomalies": [
+    {
+      "id": 1,
+      "title": "Baner Store ~30% Weekly Sales Drop",
+      "storeId": 1,
+      "storeName": "BazaarPlus Baner",
+      "city": "Pune",
+      "startDate": "2026-11-16",
+      "endDate": "2026-11-22",
+      "expectedChange": "~-30% net sales vs prior week",
+      "cause": "4-day partial closure for renovation (17–20 Nov 2026) recorded in store_events"
+    },
+    {
+      "id": 2,
+      "title": "Snacks & Beverages ~60% 10-Day Spike",
+      "category": "Snacks & Beverages",
+      "startDate": "2026-11-05",
+      "endDate": "2026-11-14",
+      "expectedChange": "~+60% net sales vs prior 10 days",
+      "cause": "Category-wide 25% discount promotion across all 12 stores in promotions"
+    },
+    {
+      "id": 3,
+      "title": "FreshHarvest Brand Returns Triple for 1 Month",
+      "brand": "FreshHarvest",
+      "startDate": "2026-10-15",
+      "endDate": "2026-11-14",
+      "expectedChange": "~3x return rate (~9% vs ~3% baseline)",
+      "cause": "returns.reason = 'damaged packaging'"
+    },
+    {
+      "id": 4,
+      "title": "Hyderabad Stores ~15% 2-Week Drop",
+      "city": "Hyderabad",
+      "storeIds": [9, 10, 11, 12],
+      "startDate": "2026-10-26",
+      "endDate": "2026-11-08",
+      "expectedChange": "~-15% net sales across Hyderabad vs prior 2 weeks",
+      "cause": "staff shortage at 3 Hyderabad stores (9, 10, 11) recorded in store_events"
+    },
+    {
+      "id": 5,
+      "title": "Andheri Store Footfall Up, Sales Flat (Top SKU Stock-out)",
+      "storeId": 5,
+      "storeName": "BazaarPlus Andheri",
+      "city": "Mumbai",
+      "startDate": "2026-11-09",
+      "endDate": "2026-11-15",
+      "outOfStockProductId": 1,
+      "outOfStockProductName": "FreshHarvest Basmati Rice 5kg",
+      "expectedChange": "Footfall +40%, net sales ~flat; product_id=1 has 0 sales",
+      "cause": "Top product (FreshHarvest Basmati Rice 5kg) out of stock in sale_items"
+    }
+  ]
+}

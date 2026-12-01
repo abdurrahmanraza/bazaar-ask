@@ -1,0 +1,56 @@
+export const API_URL =
+  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+
+export type ChartType = 'number' | 'line' | 'bar' | 'table';
+
+export interface ChartDecision {
+  chartType: ChartType;
+  xKey?: string;
+  yKeys?: string[];
+  seriesKey?: string;
+}
+
+export interface WhyEvidenceItem {
+  source: 'store_events' | 'promotions' | 'returns' | 'stock_out' | 'footfall';
+  summary: string;
+}
+
+export interface AskResponse {
+  queryLogId?: number | null;
+  status: 'ok' | 'clarify' | 'out_of_scope' | 'unsafe' | 'error';
+  sql?: string;
+  definitionsUsed: string[];
+  rows?: Record<string, unknown>[];
+  columns?: string[];
+  rowCount?: number;
+  chart?: ChartDecision;
+  explanation?: string | null;
+  why?: {
+    metric: string;
+    period: string;
+    previousPeriod: string;
+    prevValue: number;
+    curValue: number;
+    pctChange: number;
+    evidence: WhyEvidenceItem[];
+    causeFound: boolean;
+  };
+  clarification?: { question: string; options: string[] };
+  message?: string;
+  costUsd: number;
+  latencyMs: number;
+}
+
+export function formatIndianNumber(val: unknown, colName = ''): string {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return String(val ?? '');
+  const isCurrency = /sales|total|rev|amount|spend|cost|value|profit|abv|basket/i.test(colName);
+  const abs = Math.abs(num);
+  if (isCurrency) {
+    const sign = num < 0 ? '-' : '';
+    if (abs >= 1e7) return `${sign}₹${(abs / 1e7).toFixed(2)} Cr`;
+    if (abs >= 1e5) return `${sign}₹${(abs / 1e5).toFixed(2)} L`;
+    return `${sign}₹${abs.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+  }
+  return num.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+}

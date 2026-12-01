@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "baseUrl": ".",
+    "typeRoots": ["../backend/node_modules/@types"],
+    "types": ["node"],
+    "paths": {
+      "*": ["../backend/node_modules/*"]
+    }
+  },
+  "include": ["./**/*.ts"]
+}
