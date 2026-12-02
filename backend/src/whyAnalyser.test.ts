@@ -15,14 +15,15 @@ async function main() {
     console.log(`\n=== WHY: ${q}`);
     const res = await analyzeWhyQuestion(q);
     console.log({
-      pctChange: `${res.why.pctChange}%`,
-      causeFound: res.why.causeFound,
+      status: res.status,
+      pctChange: res.why ? `${res.why.pctChange}%` : '-',
+      causeFound: res.why?.causeFound ?? false,
       latencyMs: res.latencyMs,
       costUsd: res.costUsd,
-      evidence: res.why.evidence.map((e) => `[${e.source}] ${e.summary}`),
+      evidence: (res.why?.evidence || []).map((e) => `[${e.source}] ${e.summary}`),
       explanation: res.explanation,
     });
-    if (res.why.causeFound) foundCount++;
+    if (res.why?.causeFound) foundCount++;
   }
   console.log(`\nWhy Analyser: ${foundCount}/${whyQuestions.length} anomalies found with evidence.`);
   await readonlyPool.end();

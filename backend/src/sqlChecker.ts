@@ -84,9 +84,17 @@ const BLOCKED_COLUMNS = new Set(['phone', 'email']);
  * 6. Caps/wraps result to LIMIT 10000.
  */
 export function checkSql(rawSql: string): SqlCheckResult {
-  const trimmed = rawSql.trim().replace(/;+\s*$/, '');
+  let trimmed = rawSql.trim().replace(/;+\s*$/, '');
   if (!trimmed) {
     return { ok: false, reason: 'Empty SQL query.' };
+  }
+
+  // Unwrap our own _bazaar_limited wrapper if re-validating an already-checked SQL
+  const wrappedMatch = trimmed.match(
+    /^SELECT\s+\*\s+FROM\s*\(\s*([\s\S]+?)\s*\)\s+AS\s+_bazaar_limited\s+LIMIT\s+\d+$/i
+  );
+  if (wrappedMatch) {
+    trimmed = wrappedMatch[1].trim();
   }
 
   let astList: Statement[];

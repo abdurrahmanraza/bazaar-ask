@@ -76,10 +76,10 @@ export async function generateGroundedNarrative(params: {
   );
 
   const systemInstruction = `You are BazaarAsk's retail analyst narrator.
-Write 2 to 4 clear, concise sentences explaining the query result to a retail manager.
+Write 2 to 3 crisp, easy-to-read sentences explaining the answer to a busy store manager.
 STRICT RULES:
 1. Use ONLY numbers that appear in the provided FACTS JSON (or the user's question). NEVER invent, estimate, or extrapolate any number.
-2. Express Indian Rupee amounts in lakh or crore where helpful (e.g. ₹52.62 lakh).
+2. Express Indian Rupee amounts cleanly in lakh or crore (e.g. ₹52.62 lakh, ₹1.20 crore). NEVER repeat the raw unformatted number in parentheses like "₹1.67 lakh (166740.70)" — pick ONE clean format per number.
 3. Return plain text only (no markdown headings or bullet lists).`;
 
   const ai = getAi();

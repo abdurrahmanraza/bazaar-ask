@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -15,44 +15,96 @@ import {
 } from 'recharts';
 import {
   AlertTriangle,
+  BadgeCheck,
   Bookmark,
   Check,
-  ChevronDown,
-  ChevronUp,
+  Code2,
   Download,
+  Footprints,
   HelpCircle,
+  PackageX,
+  RotateCcw,
+  SearchCheck,
   ShieldAlert,
+  Tag,
   ThumbsDown,
   ThumbsUp,
+  Wrench,
 } from 'lucide-react';
 import { API_URL, AskResponse, formatIndianNumber } from '@/lib/api';
 
-const CHART_COLORS = ['#0d9488', '#2563eb', '#d97706', '#7c3aed'];
+const CHART_COLORS = ['#0D9488', '#334155', '#D97706', '#7C3AED'];
+
+function renderHighlightedNarrative(text: string) {
+  const parts = text.split(
+    /(₹\s*-?\d[\d,]*(?:\.\d+)?(?:\s*(?:lakh|lakhs|lac|lacs|crore|crores|cr))?|-?\d[\d,]*(?:\.\d+)?\s*(?:%|lakh|lakhs|lac|lacs|crore|crores|cr)|-?\d[\d,]*(?:\.\d+)?)/gi
+  );
+  return parts.map((part, idx) => {
+    if (!part) return null;
+    const isNumToken =
+      /^(₹\s*)?-?\d[\d,]*(?:\.\d+)?(\s*(%|lakh|lakhs|lac|lacs|crore|crores|cr))?$/i.test(
+        part.trim()
+      );
+    if (!isNumToken) return <span key={idx}>{part}</span>;
+    // Keep 4-digit years (2024-2029) subtle instead of bright metric pills
+    if (/^202\d$/.test(part.trim())) {
+      return (
+        <span key={idx} className="font-semibold text-[#0F172A] tabular-nums">
+          {part}
+        </span>
+      );
+    }
+    return (
+      <span
+        key={idx}
+        className="font-semibold text-[#0F766E] bg-[#CCFBF1]/55 px-1 rounded tabular-nums"
+      >
+        {part}
+      </span>
+    );
+  });
+}
 
 interface AnswerCardProps {
   question: string;
   response: AskResponse;
   onSelectOption?: (opt: string) => void;
+  initiallyPinned?: boolean;
+  pinnedId?: number | null;
+  onPinned?: (question: string, pinId: number) => void;
+  onUnpinned?: (question: string) => void;
 }
 
 export function AnswerCard({
   question,
   response,
   onSelectOption,
+  initiallyPinned = false,
+  pinnedId = null,
+  onPinned,
+  onUnpinned,
 }: AnswerCardProps) {
   const [showSql, setShowSql] = useState(false);
+  const [showTable, setShowTable] = useState(false);
   const [feedback, setFeedback] = useState<'up' | 'down' | null>(null);
-  const [pinned, setPinned] = useState(false);
+  const [pinned, setPinned] = useState(initiallyPinned);
+  const [localPinId, setLocalPinId] = useState<number | null>(pinnedId);
   const [pinning, setPinning] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
+
+  useEffect(() => {
+    setPinned(initiallyPinned);
+    setLocalPinId(pinnedId);
+  }, [initiallyPinned, pinnedId]);
 
   if (response.status === 'clarify' && response.clarification) {
     return (
-      <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 sm:p-5">
+      <div className="rounded-2xl border border-[#FDE68A] bg-[#FEF3C7]/60 p-4 sm:p-5">
         <div className="flex items-start gap-2.5">
-          <HelpCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+          <HelpCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" />
           <div className="space-y-3">
-            <p className="text-sm font-medium text-slate-900">
+            <p className="text-sm font-medium text-[#0F172A]">
               {response.clarification.question}
             </p>
             <div className="flex flex-wrap gap-2">
@@ -65,7 +117,7 @@ export function AnswerCard({
                       opt.trim().split(/\s+/).length >= 3 ? opt : `${question} — ${opt}`
                     )
                   }
-                  className="rounded-full border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-amber-100 transition"
+                  className="rounded-full border border-[#F59E0B]/40 bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] hover:bg-[#FEF3C7] transition"
                 >
                   {opt}
                 </button>
@@ -83,25 +135,25 @@ export function AnswerCard({
       <div
         className={`rounded-2xl border p-4 sm:p-5 ${
           isUnsafe
-            ? 'border-rose-200 bg-rose-50/80'
-            : 'border-slate-200 bg-slate-100/80'
+            ? 'border-[#FECACA] bg-[#FEE2E2]/70'
+            : 'border-[#E2E8F0] bg-[#F1F5F9]/80'
         }`}
       >
         <div className="flex items-start gap-2.5">
           {isUnsafe ? (
-            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-[#DC2626]" />
           ) : (
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" />
           )}
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#475569]">
               {isUnsafe
                 ? 'Blocked for safety & privacy'
                 : response.status === 'out_of_scope'
                   ? 'Outside dataset scope'
                   : 'Could not answer'}
             </p>
-            <p className="mt-1 text-sm text-slate-800">
+            <p className="mt-1 text-sm text-[#0F172A]">
               {response.message || "This data can't answer that question."}
             </p>
           </div>
@@ -136,10 +188,43 @@ export function AnswerCard({
     }
   }
 
-  async function handlePin() {
-    if (!response.sql || pinned || pinning) return;
+  async function handleTogglePin() {
+    if (!response.sql || pinning) return;
     setPinning(true);
+    setPinError(null);
     try {
+      if (pinned) {
+        let targetId = localPinId ?? pinnedId;
+        if (!targetId) {
+          const listRes = await fetch(`${API_URL}/api/pins`);
+          const listData = await listRes.json().catch(() => ({}));
+          const match = Array.isArray(listData?.pins)
+            ? listData.pins.find(
+                (p: { id: number; question: string }) =>
+                  p.question.toLowerCase() === question.toLowerCase()
+              )
+            : null;
+          targetId = match?.id ?? null;
+        }
+        if (!targetId) {
+          setPinned(false);
+          onUnpinned?.(question);
+          return;
+        }
+        const delRes = await fetch(`${API_URL}/api/pins/${targetId}`, {
+          method: 'DELETE',
+        });
+        if (delRes.ok) {
+          setPinned(false);
+          setLocalPinId(null);
+          onUnpinned?.(question);
+        } else {
+          const errData = await delRes.json().catch(() => ({}));
+          setPinError(errData.error || `Unpin failed (HTTP ${delRes.status})`);
+        }
+        return;
+      }
+
       const res = await fetch(`${API_URL}/api/pins`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -151,7 +236,18 @@ export function AnswerCard({
           result: { columns, rows: rows.slice(0, 50), chart },
         }),
       });
-      if (res.ok) setPinned(true);
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        const newPinId = Number(data?.pin?.id) || 0;
+        setPinned(true);
+        if (newPinId) setLocalPinId(newPinId);
+        onPinned?.(question, newPinId);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setPinError(errData.error || `Pin failed (HTTP ${res.status})`);
+      }
+    } catch {
+      setPinError(pinned ? 'Network error while unpinning' : 'Network error while pinning');
     } finally {
       setPinning(false);
     }
@@ -167,7 +263,6 @@ export function AnswerCard({
     }).catch(() => {});
   }
 
-  // Format UTC timestamps from pg (e.g. 2026-05-31T18:30:00.000Z) in IST (Asia/Kolkata)
   const toIstDate = (val: unknown): string => {
     const raw = String(val ?? '');
     if (/^\d{4}-\d{2}-\d{2}T/.test(raw)) {
@@ -180,7 +275,6 @@ export function AnswerCard({
     return raw;
   };
 
-  // Prepare chart-friendly numeric rows
   const chartData = rows.slice(0, 30).map((r) => {
     const out: Record<string, unknown> = { ...r };
     if (chart.xKey && r[chart.xKey]) {
@@ -192,13 +286,11 @@ export function AnswerCard({
     return out;
   });
 
-  // Always sort line charts chronologically left-to-right by xKey
   if (chart.chartType === 'line' && chart.xKey) {
     const xk = chart.xKey;
     chartData.sort((a, b) => String(a[xk] ?? '').localeCompare(String(b[xk] ?? '')));
   }
 
-  // For multi-series line chart (e.g. Pune vs Mumbai by month)
   const pivotedLine = (() => {
     if (chart.chartType !== 'line' || !chart.seriesKey || !chart.xKey || !chart.yKeys?.[0]) {
       return null;
@@ -220,201 +312,334 @@ export function AnswerCard({
     };
   })();
 
+  const formatAxisTick = (val: unknown) => {
+    const num = Number(val);
+    if (!Number.isFinite(num)) return String(val ?? '');
+    const yCol = chart.yKeys?.[0] || '';
+    const isCurrency = /sales|total|rev|amount|spend|cost|value|profit|abv|basket/i.test(yCol);
+    const abs = Math.abs(num);
+    if (isCurrency) {
+      const sign = num < 0 ? '-' : '';
+      if (abs >= 1e7) return `${sign}₹${(abs / 1e7).toFixed(1)}Cr`;
+      if (abs >= 1e5) return `${sign}₹${(abs / 1e5).toFixed(1)}L`;
+      if (abs >= 1e3) return `${sign}₹${(abs / 1e3).toFixed(0)}k`;
+      return `${sign}₹${abs}`;
+    }
+    return num.toLocaleString('en-IN');
+  };
+
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <h3 className="text-base font-semibold text-slate-900">{question}</h3>
-        <span className="text-[11px] text-slate-400">
-          {(response.latencyMs / 1000).toFixed(1)}s · ${response.costUsd.toFixed(4)}
-        </span>
-      </div>
-
-      {/* Visualization */}
-      {chart.chartType === 'number' && rows[0] && chart.yKeys?.[0] && (
-        <div className="rounded-xl bg-teal-50/60 border border-teal-100 p-5 text-center sm:text-left">
-          <div className="text-xs font-medium uppercase tracking-wide text-teal-700">
-            {chart.yKeys[0].replace(/_/g, ' ')}
-          </div>
-          <div className="mt-1 text-3xl sm:text-4xl font-bold text-slate-900">
-            {formatIndianNumber(rows[0][chart.yKeys[0]], chart.yKeys[0])}
-          </div>
+    <article className="rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden shadow-xs flex flex-col">
+      {/* Stitch Card Header: Question + Meta + Definition Pills */}
+      <header className="px-4 py-4 sm:px-6 border-b border-[#E2E8F0] space-y-2.5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <h3 className="text-[17px] sm:text-[18px] font-semibold text-[#0F172A] leading-snug">
+            {question}
+          </h3>
+          <span className="text-[12px] font-medium text-[#64748B] tabular-nums shrink-0">
+            {(response.latencyMs / 1000).toFixed(1)}s · ${response.costUsd.toFixed(4)}
+          </span>
         </div>
-      )}
 
-      {chart.chartType === 'bar' && chart.xKey && chart.yKeys?.[0] && (
-        <div className="h-64 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 16 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-              <XAxis
-                dataKey={chart.xKey}
-                tick={{ fontSize: 11, fill: '#475569' }}
-                interval={0}
-                angle={chartData.length > 5 ? -20 : 0}
-                textAnchor={chartData.length > 5 ? 'end' : 'middle'}
-                height={chartData.length > 5 ? 55 : 30}
-              />
-              <YAxis tick={{ fontSize: 11, fill: '#475569' }} width={65} />
-              <Tooltip
-                formatter={(val) =>
-                  formatIndianNumber(val, chart.yKeys?.[0] || '')
-                }
-              />
-              <Bar dataKey={chart.yKeys[0]} fill="#0d9488" radius={[6, 6, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      )}
+        {response.definitionsUsed.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[12px] font-medium text-[#64748B]">
+              Definitions used:
+            </span>
+            {response.definitionsUsed.map((def) => (
+              <span
+                key={def}
+                className="inline-flex items-center rounded-full bg-[#F1F5F9] border border-[#E2E8F0] px-2.5 py-0.5 text-[11px] font-medium text-[#475569]"
+              >
+                {def}
+              </span>
+            ))}
+          </div>
+        )}
+      </header>
 
-      {chart.chartType === 'line' && chart.xKey && chart.yKeys?.[0] && (
-        <div className="h-64 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            {pivotedLine ? (
-              <LineChart data={pivotedLine.data} margin={{ top: 8, right: 12, left: 0, bottom: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey={chart.xKey} tick={{ fontSize: 11, fill: '#475569' }} />
-                <YAxis tick={{ fontSize: 11, fill: '#475569' }} width={65} />
+      {/* Card Body */}
+      <div className="p-4 sm:p-6 space-y-5">
+        {/* Verified Grounded Explanation Box */}
+        {response.explanation && (
+          <div className="rounded-xl border border-[#CCFBF1] bg-[#F0FDFA]/60 p-4 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-[11px] font-semibold text-[#14532D]">
+                <BadgeCheck className="h-3.5 w-3.5" />
+                <span>Verified from query result</span>
+              </span>
+              <span className="text-[11px] font-medium text-[#64748B] tabular-nums">
+                {rows.length} {rows.length === 1 ? 'row' : 'rows'}
+              </span>
+            </div>
+            <p className="text-[14.5px] leading-[1.7] text-[#1E293B]">
+              {renderHighlightedNarrative(response.explanation)}
+            </p>
+          </div>
+        )}
+
+        {/* Segmented Chart / Table Switcher */}
+        {rows.length > 0 && (chart.chartType === 'bar' || chart.chartType === 'line') && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-semibold text-[#334155]">
+              {showTable ? 'Data Breakdown' : 'Visualisation'}
+            </span>
+            <div className="inline-flex rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-0.5 text-xs font-medium">
+              <button
+                type="button"
+                onClick={() => setShowTable(false)}
+                className={`rounded-md px-3 py-1 transition ${
+                  !showTable
+                    ? 'bg-white text-[#0F766E] shadow-xs font-semibold'
+                    : 'text-[#64748B] hover:text-[#0F172A]'
+                }`}
+              >
+                Chart
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowTable(true)}
+                className={`rounded-md px-3 py-1 transition ${
+                  showTable
+                    ? 'bg-white text-[#0F766E] shadow-xs font-semibold'
+                    : 'text-[#64748B] hover:text-[#0F172A]'
+                }`}
+              >
+                Table ({rows.length})
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* KPI Scalar */}
+        {chart.chartType === 'number' && rows[0] && chart.yKeys?.[0] && (
+          <div className="rounded-xl bg-[#F0FDFA] border border-[#CCFBF1] p-5 text-center sm:text-left">
+            <div className="text-xs font-semibold uppercase tracking-wide text-[#0F766E]">
+              {chart.yKeys[0].replace(/_/g, ' ')}
+            </div>
+            <div className="mt-1 text-3xl sm:text-4xl font-bold text-[#0F172A] tabular-nums">
+              {formatIndianNumber(rows[0][chart.yKeys[0]], chart.yKeys[0])}
+            </div>
+          </div>
+        )}
+
+        {/* Bar Chart */}
+        {!showTable && chart.chartType === 'bar' && chart.xKey && chart.yKeys?.[0] && (
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 16 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                <XAxis
+                  dataKey={chart.xKey}
+                  tick={{ fontSize: 11, fill: '#475569' }}
+                  interval={0}
+                  angle={chartData.length > 5 ? -20 : 0}
+                  textAnchor={chartData.length > 5 ? 'end' : 'middle'}
+                  height={chartData.length > 5 ? 55 : 30}
+                />
+                <YAxis tickFormatter={formatAxisTick} tick={{ fontSize: 11, fill: '#475569' }} width={62} />
                 <Tooltip formatter={(val) => formatIndianNumber(val, chart.yKeys?.[0] || '')} />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
-                {pivotedLine.series.map((s, idx) => (
+                <Bar dataKey={chart.yKeys[0]} fill="#0D9488" radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+
+        {/* Line Chart */}
+        {!showTable && chart.chartType === 'line' && chart.xKey && chart.yKeys?.[0] && (
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              {pivotedLine ? (
+                <LineChart data={pivotedLine.data} margin={{ top: 8, right: 12, left: 0, bottom: 8 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                  <XAxis dataKey={chart.xKey} tick={{ fontSize: 11, fill: '#475569' }} />
+                  <YAxis tickFormatter={formatAxisTick} tick={{ fontSize: 11, fill: '#475569' }} width={62} />
+                  <Tooltip formatter={(val) => formatIndianNumber(val, chart.yKeys?.[0] || '')} />
+                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  {pivotedLine.series.map((s, idx) => (
+                    <Line
+                      key={s}
+                      type="monotone"
+                      dataKey={s}
+                      stroke={CHART_COLORS[idx % CHART_COLORS.length]}
+                      strokeWidth={2}
+                      dot={{ r: 3 }}
+                    />
+                  ))}
+                </LineChart>
+              ) : (
+                <LineChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 8 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                  <XAxis dataKey={chart.xKey} tick={{ fontSize: 11, fill: '#475569' }} />
+                  <YAxis tickFormatter={formatAxisTick} tick={{ fontSize: 11, fill: '#475569' }} width={62} />
+                  <Tooltip formatter={(val) => formatIndianNumber(val, chart.yKeys?.[0] || '')} />
                   <Line
-                    key={s}
                     type="monotone"
-                    dataKey={s}
-                    stroke={CHART_COLORS[idx % CHART_COLORS.length]}
+                    dataKey={chart.yKeys[0]}
+                    stroke="#0D9488"
                     strokeWidth={2}
                     dot={{ r: 3 }}
                   />
-                ))}
-              </LineChart>
-            ) : (
-              <LineChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey={chart.xKey} tick={{ fontSize: 11, fill: '#475569' }} />
-                <YAxis tick={{ fontSize: 11, fill: '#475569' }} width={65} />
-                <Tooltip formatter={(val) => formatIndianNumber(val, chart.yKeys?.[0] || '')} />
-                <Line
-                  type="monotone"
-                  dataKey={chart.yKeys[0]}
-                  stroke="#0d9488"
-                  strokeWidth={2}
-                  dot={{ r: 3 }}
-                />
-              </LineChart>
-            )}
-          </ResponsiveContainer>
-        </div>
-      )}
-
-      {/* Data Table (always shown for 'table', and compactly below bar/line if <= 10 rows) */}
-      {(chart.chartType === 'table' || (rows.length > 0 && rows.length <= 10 && chart.chartType !== 'number')) && (
-        <div className="overflow-x-auto rounded-xl border border-slate-200">
-          <table className="min-w-full divide-y divide-slate-200 text-xs sm:text-sm">
-            <thead className="bg-slate-50">
-              <tr>
-                {columns.map((c) => (
-                  <th
-                    key={c}
-                    className="whitespace-nowrap px-3 py-2 text-left font-semibold text-slate-700"
-                  >
-                    {c.replace(/_/g, ' ')}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
-              {rows.slice(0, 25).map((row, idx) => (
-                <tr key={idx} className="hover:bg-slate-50/70">
-                  {columns.map((c) => {
-                    const v = row[c];
-                    const formatted =
-                      typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v)
-                        ? toIstDate(v)
-                        : Number.isFinite(Number(v)) && v !== null && v !== ''
-                          ? formatIndianNumber(v, c)
-                          : String(v ?? '');
-                    return (
-                      <td key={c} className="whitespace-nowrap px-3 py-2 text-slate-700">
-                        {formatted}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Grounded Narrative */}
-      {response.explanation && (
-        <p className="text-sm leading-relaxed text-slate-700 bg-slate-50 rounded-xl p-3.5 border border-slate-100">
-          {response.explanation}
-        </p>
-      )}
-
-      {/* Why View: Root-Cause Evidence */}
-      {response.why && (
-        <div className="rounded-xl border border-teal-200 bg-teal-50/40 p-4 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-bold uppercase tracking-wide text-teal-800">
-              Root-Cause Evidence ({response.why.period})
-            </span>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                response.why.pctChange < 0
-                  ? 'bg-rose-100 text-rose-700'
-                  : 'bg-emerald-100 text-emerald-700'
-              }`}
-            >
-              {response.why.pctChange > 0 ? '+' : ''}
-              {response.why.pctChange}% vs prior period
-            </span>
+                </LineChart>
+              )}
+            </ResponsiveContainer>
           </div>
+        )}
 
-          {response.why.evidence.length > 0 ? (
-            <ul className="space-y-1.5 text-xs sm:text-sm text-slate-700">
-              {response.why.evidence.map((ev, i) => (
-                <li key={i} className="flex items-start gap-2">
-                  <span className="mt-0.5 rounded bg-white border border-teal-200 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-teal-700 shrink-0">
-                    {ev.source.replace('_', ' ')}
-                  </span>
-                  <span>{ev.summary}</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-xs text-slate-600">
-              No clear cause was found in store events, promotions, returns, or stock-outs.
-            </p>
-          )}
-        </div>
-      )}
+        {/* Data Table (or Pivoted Comparative Table) */}
+        {rows.length > 0 && (chart.chartType === 'table' || showTable) && (() => {
+          const usePivotedTable = Boolean(pivotedLine && chart.xKey && chart.yKeys?.[0]);
+          const displayCols = usePivotedTable
+            ? [chart.xKey!, ...pivotedLine!.series]
+            : columns;
+          const displayRows = usePivotedTable ? pivotedLine!.data : rows.slice(0, 25);
+          const valueColHint = usePivotedTable ? chart.yKeys![0] : '';
 
-      {/* Definitions Used */}
-      {response.definitionsUsed.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-slate-500 font-medium">Definitions:</span>
-          {response.definitionsUsed.map((def) => (
-            <span
-              key={def}
-              className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-700"
-            >
-              {def}
-            </span>
-          ))}
-        </div>
-      )}
+          return (
+            <div className="overflow-x-auto rounded-xl border border-[#E2E8F0]">
+              <table className="min-w-full divide-y divide-[#E2E8F0] text-xs sm:text-sm">
+                <thead className="bg-[#F8FAFC]">
+                  <tr>
+                    {displayCols.map((c) => (
+                      <th
+                        key={c}
+                        className="whitespace-nowrap px-3 py-2 text-left font-semibold capitalize text-[#334155]"
+                      >
+                        {c.replace(/_/g, ' ')}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F1F5F9] bg-white tabular-nums">
+                  {displayRows.map((row, idx) => (
+                    <tr key={idx} className="hover:bg-[#F8FAFC]">
+                      {displayCols.map((c) => {
+                        const v = row[c];
+                        const colHint = usePivotedTable && c !== chart.xKey ? valueColHint : c;
+                        const formatted =
+                          typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v)
+                            ? toIstDate(v)
+                            : Number.isFinite(Number(v)) && v !== null && v !== ''
+                              ? formatIndianNumber(v, colHint)
+                              : String(v ?? '');
+                        return (
+                          <td key={c} className="whitespace-nowrap px-3 py-2 text-[#334155]">
+                            {formatted}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        })()}
 
-      {/* Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+        {/* Why View: Root-Cause Evidence */}
+        {response.why && (
+          <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#CCFBF1] text-[#0F766E]">
+                  <SearchCheck className="h-4 w-4" />
+                </span>
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wide text-[#0F172A]">
+                    Root-Cause Evidence
+                  </div>
+                  <div className="text-[11px] text-[#64748B] tabular-nums">
+                    {response.why.period}
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums ${
+                  response.why.pctChange < 0
+                    ? 'bg-[#FEE2E2] text-[#7F1D1D]'
+                    : 'bg-[#DCFCE7] text-[#14532D]'
+                }`}
+              >
+                {response.why.pctChange > 0 ? '+' : ''}
+                {response.why.pctChange}% vs prior period
+              </span>
+            </div>
+
+            {response.why.evidence.length > 0 ? (
+              <div className="space-y-2">
+                {response.why.evidence.map((ev, i) => {
+                  const meta = {
+                    store_events: {
+                      label: 'Store Event',
+                      icon: Wrench,
+                      badge: 'bg-amber-50 text-amber-800 border-amber-200',
+                    },
+                    promotions: {
+                      label: 'Promotion',
+                      icon: Tag,
+                      badge: 'bg-teal-50 text-[#0F766E] border-teal-200',
+                    },
+                    returns: {
+                      label: 'Returns',
+                      icon: RotateCcw,
+                      badge: 'bg-rose-50 text-rose-700 border-rose-200',
+                    },
+                    footfall: {
+                      label: 'Footfall',
+                      icon: Footprints,
+                      badge: 'bg-sky-50 text-sky-700 border-sky-200',
+                    },
+                    stock_out: {
+                      label: 'Stock-Out',
+                      icon: PackageX,
+                      badge: 'bg-orange-50 text-orange-700 border-orange-200',
+                    },
+                  }[ev.source];
+                  const EvIcon = meta.icon;
+
+                  return (
+                    <div
+                      key={i}
+                      className="rounded-xl border border-[#E2E8F0] bg-white p-3 flex items-start gap-3 shadow-[0_1px_2px_rgba(15,23,42,0.02)]"
+                    >
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold shrink-0 ${meta.badge}`}
+                      >
+                        <EvIcon className="h-3.5 w-3.5" />
+                        <span>{meta.label}</span>
+                      </span>
+                      <p className="text-xs sm:text-[13px] leading-relaxed text-[#334155]">
+                        {ev.summary}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-[#E2E8F0] bg-white p-3 text-xs text-[#475569]">
+                No clear cause was found in store events, promotions, returns, or stock-outs.
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Collapsed Show SQL Block */}
+        {showSql && response.sql && (
+          <pre className="overflow-x-auto rounded-xl bg-[#0F172A] p-4 font-mono text-xs text-[#F8FAFC] leading-relaxed">
+            <code>{response.sql}</code>
+          </pre>
+        )}
+      </div>
+
+      {/* Stitch Footer Action Bar */}
+      <footer className="px-4 py-3 sm:px-6 bg-[#F1F5F9]/70 border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setShowSql((s) => !s)}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs font-semibold text-[#475569] hover:text-[#0F172A] transition"
           >
-            {showSql ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            <Code2 className="h-3.5 w-3.5" />
             <span>{showSql ? 'Hide SQL' : 'Show SQL'}</span>
           </button>
 
@@ -422,61 +647,69 @@ export function AnswerCard({
             type="button"
             onClick={handleDownloadCsv}
             disabled={downloading || !response.sql}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs font-semibold text-[#475569] hover:text-[#0F172A] disabled:opacity-50 transition"
           >
             <Download className="h-3.5 w-3.5" />
-            <span>{downloading ? 'Exporting...' : 'CSV'}</span>
+            <span>{downloading ? 'Exporting...' : 'Download CSV'}</span>
           </button>
 
           <button
             type="button"
-            onClick={handlePin}
-            disabled={pinned || pinning || !response.sql}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+            onClick={handleTogglePin}
+            disabled={pinning || !response.sql}
+            title={pinned ? 'Click to unpin from Dashboard' : 'Pin to Dashboard'}
+            className={`group inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
               pinned
-                ? 'border-teal-200 bg-teal-50 text-teal-700'
-                : 'border-slate-200 text-slate-700 hover:bg-slate-50'
-            }`}
+                ? 'border-[#0D9488] bg-[#F0FDFA] text-[#0F766E] hover:border-[#DC2626]/50 hover:bg-[#FEF2F2] hover:text-[#DC2626]'
+                : 'border-[#E2E8F0] bg-white text-[#475569] hover:text-[#0F766E]'
+            } disabled:opacity-50`}
           >
             {pinned ? <Check className="h-3.5 w-3.5" /> : <Bookmark className="h-3.5 w-3.5" />}
-            <span>{pinned ? 'Pinned' : 'Pin'}</span>
+            {pinned ? (
+              <>
+                <span className="group-hover:hidden">
+                  {pinning ? 'Unpinning...' : 'Pinned to Dashboard'}
+                </span>
+                <span className="hidden group-hover:inline">
+                  {pinning ? 'Unpinning...' : 'Unpin from Dashboard'}
+                </span>
+              </>
+            ) : (
+              <span>{pinning ? 'Pinning...' : 'Pin to Dashboard'}</span>
+            )}
           </button>
+          {pinError && (
+            <span className="text-[11px] font-medium text-[#DC2626]">{pinError}</span>
+          )}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
-            aria-label="Thumbs up"
+            aria-label="Helpful answer"
             onClick={() => handleFeedback('up')}
-            className={`rounded-lg p-1.5 transition ${
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition ${
               feedback === 'up'
-                ? 'bg-emerald-50 text-emerald-700'
-                : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                ? 'border-[#0D9488] bg-[#CCFBF1] text-[#0F766E]'
+                : 'border-[#E2E8F0] bg-white text-[#64748B] hover:text-[#0F766E]'
             }`}
           >
             <ThumbsUp className="h-4 w-4" />
           </button>
           <button
             type="button"
-            aria-label="Thumbs down"
+            aria-label="Needs improvement"
             onClick={() => handleFeedback('down')}
-            className={`rounded-lg p-1.5 transition ${
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition ${
               feedback === 'down'
-                ? 'bg-rose-50 text-rose-700'
-                : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                ? 'border-[#DC2626] bg-[#FEE2E2] text-[#DC2626]'
+                : 'border-[#E2E8F0] bg-white text-[#64748B] hover:text-[#DC2626]'
             }`}
           >
             <ThumbsDown className="h-4 w-4" />
           </button>
         </div>
-      </div>
-
-      {/* Collapsed SQL Drawer */}
-      {showSql && response.sql && (
-        <pre className="overflow-x-auto rounded-xl bg-slate-900 p-3.5 text-xs text-slate-100 leading-relaxed">
-          <code>{response.sql}</code>
-        </pre>
-      )}
-    </div>
+      </footer>
+    </article>
   );
 }

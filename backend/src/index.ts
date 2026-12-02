@@ -125,6 +125,10 @@ app.get('/api/conversations/:id', async (req, res) => {
 app.delete('/api/conversations/:id', async (req, res) => {
   try {
     await ensureAppTables();
+    await appPool.query(
+      `DELETE FROM app.feedback WHERE query_log_id IN (SELECT id FROM app.query_log WHERE conversation_id = $1)`,
+      [req.params.id]
+    );
     await appPool.query(`DELETE FROM app.query_log WHERE conversation_id = $1`, [req.params.id]);
     await appPool.query(`DELETE FROM app.conversations WHERE id = $1`, [req.params.id]);
     conversationContext.delete(req.params.id);
@@ -192,6 +196,27 @@ app.post('/api/pins', async (req, res) => {
     return;
   }
   try {
+    const existing = await appPool.query(
+      `SELECT id FROM app.pins WHERE LOWER(question) = LOWER($1) LIMIT 1`,
+      [parsed.data.question]
+    );
+    if (existing.rows[0]?.id) {
+      const updated = await appPool.query(
+        `UPDATE app.pins
+         SET sql_text = $1, chart_type = $2, last_result = $3, last_refreshed_at = NOW()
+         WHERE id = $4
+         RETURNING id, title, question, sql_text, chart_type, last_result, last_refreshed_at`,
+        [
+          check.safeSql,
+          parsed.data.chartType,
+          JSON.stringify(parsed.data.result),
+          existing.rows[0].id,
+        ]
+      );
+      res.json({ pin: updated.rows[0], deduplicated: true });
+      return;
+    }
+
     const result = await appPool.query(
       `INSERT INTO app.pins (title, question, sql_text, chart_type, last_result)
        VALUES ($1, $2, $3, $4, $5)

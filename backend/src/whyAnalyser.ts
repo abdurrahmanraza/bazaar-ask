@@ -18,13 +18,36 @@ function getAi(): GoogleGenAI {
 }
 
 const WhyScopeSchema = z.object({
-  metric: z.enum(['sales', 'returns', 'footfall']).default('sales'),
-  scopeType: z.enum(['store', 'city', 'category', 'brand', 'overall']).default('overall'),
+  status: z
+    .enum(['ok', 'out_of_scope', 'unsafe'])
+    .nullish()
+    .transform((v) => v ?? 'ok'),
+  reason: z.string().nullish(),
+  metric: z
+    .enum(['sales', 'returns', 'footfall'])
+    .nullish()
+    .transform((v) => v ?? 'sales'),
+  scopeType: z
+    .enum(['store', 'city', 'category', 'brand', 'overall'])
+    .nullish()
+    .transform((v) => v ?? 'overall'),
   scopeValue: z.string().nullish(),
-  startDate: z.string(), // YYYY-MM-DD
-  endDate: z.string(), // YYYY-MM-DD (inclusive)
-  prevStartDate: z.string(), // YYYY-MM-DD
-  prevEndDate: z.string(), // YYYY-MM-DD (inclusive)
+  startDate: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? '2026-11-16'),
+  endDate: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? '2026-11-22'),
+  prevStartDate: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? '2026-11-09'),
+  prevEndDate: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? '2026-11-15'),
 });
 
 export interface WhyEvidenceItem {
@@ -34,15 +57,16 @@ export interface WhyEvidenceItem {
 }
 
 export interface WhyAnalysisResult {
-  status: 'ok';
-  sql: string;
+  status: 'ok' | 'out_of_scope' | 'unsafe';
+  message?: string;
+  sql?: string;
   definitionsUsed: string[];
-  rows: Record<string, unknown>[];
-  columns: string[];
-  rowCount: number;
-  chart: ChartDecision;
-  explanation: string | null;
-  why: {
+  rows?: Record<string, unknown>[];
+  columns?: string[];
+  rowCount?: number;
+  chart?: ChartDecision;
+  explanation?: string | null;
+  why?: {
     metric: string;
     period: string;
     previousPeriod: string;
@@ -76,6 +100,8 @@ Known brands include FreshHarvest. Known categories include Snacks & Beverages, 
 
 Return ONLY valid JSON:
 {
+  "status": "ok" | "out_of_scope" | "unsafe",
+  "reason": "only when out_of_scope or unsafe",
   "metric": "sales" | "returns" | "footfall",
   "scopeType": "store" | "city" | "category" | "brand" | "overall",
   "scopeValue": "exact matching name or null (e.g. 'Baner', 'Hyderabad', 'Snacks & Beverages', 'FreshHarvest')",
@@ -85,6 +111,8 @@ Return ONLY valid JSON:
   "prevEndDate": "YYYY-MM-DD"
 }
 Rules:
+- If the question is in a language other than English (or asks for future forecasts/competitor prices), set status="out_of_scope".
+- If the question asks to modify/delete data or access customer phone/email, set status="unsafe".
 - If "last week" is mentioned, use 2026-11-23 to 2026-11-29 (and prev 2026-11-16 to 2026-11-22).
 - Make prevStartDate..prevEndDate the equal-length period immediately before startDate.`;
 
@@ -140,6 +168,16 @@ export async function analyzeWhyQuestion(
   const { scope, costUsd: scopeCost } = await extractWhyScope(question, traceIdHex);
   totalCost += scopeCost;
 
+  if (scope.status !== 'ok') {
+    return {
+      status: scope.status,
+      definitionsUsed: [],
+      message: scope.reason || "This data can't answer that question.",
+      costUsd: Number(totalCost.toFixed(6)),
+      latencyMs: Date.now() - totalStart,
+    };
+  }
+
   const { metric, scopeType, scopeValue, startDate, endDate, prevStartDate, prevEndDate } = scope;
   const endExclusive = addDays(endDate, 1);
   const prevEndExclusive = addDays(prevEndDate, 1);
@@ -165,11 +203,13 @@ export async function analyzeWhyQuestion(
   let curValue = 0;
   let breakdownRows: Record<string, unknown>[] = [];
   let breakdownSql = '';
+  let breakdownParams: unknown[] = [];
 
   if (metric === 'returns') {
     const brandFilter = scopeType === 'brand' && scopeValue ? `AND p.brand ILIKE $5` : '';
     const params: unknown[] = [prevStartDate, prevEndExclusive, startDate, endExclusive];
     if (brandFilter) params.push(`%${scopeValue}%`);
+    breakdownParams = params;
 
     breakdownSql = `
       SELECT r.reason,
@@ -199,13 +239,15 @@ export async function analyzeWhyQuestion(
       WHERE s.sold_at >= $1 AND s.sold_at < $4 AND p.category ILIKE $5
       GROUP BY p.category
     `.trim();
-    const res = await readonlyPool.query(breakdownSql, [
+    const catParams = [
       prevStartDate,
       prevEndExclusive,
       startDate,
       endExclusive,
       `%${scopeValue}%`,
-    ]);
+    ];
+    breakdownParams = catParams;
+    const res = await readonlyPool.query(breakdownSql, catParams);
     breakdownRows = res.rows;
     prevValue = Number(res.rows[0]?.previous_sales || 0);
     curValue = Number(res.rows[0]?.current_sales || 0);
@@ -213,6 +255,7 @@ export async function analyzeWhyQuestion(
     const storeFilter = storeIds && storeIds.length > 0 ? `AND st.id = ANY($5)` : '';
     const params: unknown[] = [prevStartDate, prevEndExclusive, startDate, endExclusive];
     if (storeFilter) params.push(storeIds);
+    breakdownParams = params;
 
     breakdownSql = `
       SELECT st.name AS store_name,
@@ -390,7 +433,7 @@ export async function analyzeWhyQuestion(
 
   return {
     status: 'ok',
-    sql: breakdownSql,
+    sql: inlineSqlParams(breakdownSql, breakdownParams),
     definitionsUsed: ['Net sales', 'Return rate', 'Store events & promotions evidence'],
     rows: breakdownRows,
     columns,
@@ -420,4 +463,23 @@ function addDays(isoDate: string, days: number): string {
   const d = new Date(`${isoDate}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+function inlineSqlParams(sql: string, params: unknown[]): string {
+  let out = sql;
+  params.forEach((val, idx) => {
+    const placeholder = `$${idx + 1}`;
+    if (Array.isArray(val)) {
+      const nums = val.map((v) => Number(v)).filter(Number.isFinite);
+      const inList = nums.length > 0 ? nums.join(', ') : 'NULL';
+      out = out.replace(new RegExp(`=\\s*ANY\\(\\${placeholder}\\)`, 'g'), `IN (${inList})`);
+      out = out.replace(new RegExp(`\\${placeholder}\\b`, 'g'), `ARRAY[${inList}]`);
+    } else if (typeof val === 'number' && Number.isFinite(val)) {
+      out = out.replace(new RegExp(`\\${placeholder}\\b`, 'g'), String(val));
+    } else {
+      const escaped = String(val ?? '').replace(/'/g, "''");
+      out = out.replace(new RegExp(`\\${placeholder}\\b`, 'g'), `'${escaped}'`);
+    }
+  });
+  return out;
 }

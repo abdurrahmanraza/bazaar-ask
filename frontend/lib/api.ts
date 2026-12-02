@@ -44,13 +44,24 @@ export interface AskResponse {
 export function formatIndianNumber(val: unknown, colName = ''): string {
   const num = Number(val);
   if (!Number.isFinite(num)) return String(val ?? '');
-  const isCurrency = /sales|total|rev|amount|spend|cost|value|profit|abv|basket/i.test(colName);
+  const isNonCurrency =
+    /count|qty|quantity|transactions|visitors|footfall|orders|items|pct|percent|rate|margin|days|id$/i.test(
+      colName
+    );
+  const isCurrency =
+    !isNonCurrency &&
+    /sales|rev|revenue|amount|spend|cost|value|profit|abv|basket|discount|inr|\btotal\b/i.test(
+      colName.replace(/_/g, ' ')
+    );
   const abs = Math.abs(num);
   if (isCurrency) {
     const sign = num < 0 ? '-' : '';
     if (abs >= 1e7) return `${sign}₹${(abs / 1e7).toFixed(2)} Cr`;
     if (abs >= 1e5) return `${sign}₹${(abs / 1e5).toFixed(2)} L`;
     return `${sign}₹${abs.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+  }
+  if (/pct|percent|rate|margin/i.test(colName)) {
+    return `${num.toLocaleString('en-IN', { maximumFractionDigits: 2 })}%`;
   }
   return num.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 }
