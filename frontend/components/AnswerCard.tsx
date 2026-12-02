@@ -60,7 +60,11 @@ export function AnswerCard({
                 <button
                   key={opt}
                   type="button"
-                  onClick={() => onSelectOption?.(`${question} — ${opt}`)}
+                  onClick={() =>
+                    onSelectOption?.(
+                      opt.trim().split(/\s+/).length >= 3 ? opt : `${question} — ${opt}`
+                    )
+                  }
                   className="rounded-full border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-amber-100 transition"
                 >
                   {opt}

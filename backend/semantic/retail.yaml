@@ -147,12 +147,12 @@ metrics:
 dimensions:
   store: "stores.name (and stores.id)"
   city: "stores.city (Pune, Mumbai, Hyderabad)"
-  region: "stores.region"
-  category: "products.category"
-  brand: "products.brand"
+  region: "stores.region (West, South)"
+  category: "products.category — exact values: 'Baby Care', 'Dairy & Bakery', 'Fresh Produce', 'Frozen & Chilled', 'Health & Wellness', 'Home & Cleaning', 'Kitchen & Dining', 'Packaged Foods', 'Personal Care', 'Snacks & Beverages', 'Spices & Condiments', 'Staples & Grains'"
+  brand: "products.brand — exact values: 'BazaarChoice', 'CleanHome', 'CrispBite', 'DailyPure', 'FreshHarvest', 'NutriPeak', 'PureMorn', 'SpiceRoute', 'UrbanNest', 'VitaGlow'"
   product: "products.name (and products.id)"
   date: "DATE_TRUNC('day' | 'week' | 'month', sales.sold_at)"
-  loyalty_tier: "customers.loyalty_tier"
+  loyalty_tier: "customers.loyalty_tier (Bronze, Silver, Gold, Platinum)"
 
 sql_guidelines:
   - "Use PostgreSQL 16 syntax."
