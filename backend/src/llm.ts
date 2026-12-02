@@ -230,6 +230,17 @@ function extractJsonText(raw: string): string {
   return (fenced ? fenced[1] : raw).trim();
 }
 
+function parseLlmJson(raw: string): SqlGenerationOutput {
+  const cleaned = extractJsonText(raw);
+  try {
+    return SqlGenerationSchema.parse(JSON.parse(cleaned));
+  } catch {
+    // Sanitize stray backslashes (e.g. \s or \' in SQL) before second parse attempt
+    const sanitized = cleaned.replace(/\\(?!["\\/bfnrtu])/g, '\\\\');
+    return SqlGenerationSchema.parse(JSON.parse(sanitized));
+  }
+}
+
 export async function generateSqlFromQuestion(
   question: string,
   previousContext?: { question: string; sql: string },
@@ -255,7 +266,7 @@ export async function generateSqlFromQuestion(
   const outputTokens = response.usageMetadata?.candidatesTokenCount ?? 0;
   const costUsd = estimateCostUsd(inputTokens, outputTokens);
 
-  const parsed = SqlGenerationSchema.parse(JSON.parse(extractJsonText(rawText)));
+  const parsed = parseLlmJson(rawText);
 
   await sendLangfuseOtelTrace({
     traceIdHex,
@@ -307,7 +318,7 @@ Fix the SQL so it strictly follows all semantic layer and safety rules, or retur
   const outputTokens = response.usageMetadata?.candidatesTokenCount ?? 0;
   const costUsd = estimateCostUsd(inputTokens, outputTokens);
 
-  const parsed = SqlGenerationSchema.parse(JSON.parse(extractJsonText(rawText)));
+  const parsed = parseLlmJson(rawText);
 
   await sendLangfuseOtelTrace({
     traceIdHex,

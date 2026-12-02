@@ -33,8 +33,11 @@ export async function runAskPipeline(
   const traceId = crypto.randomBytes(16).toString('hex');
   let totalCost = 0;
 
-  if (!previousContext && isWhyQuestion(question)) {
-    return analyzeWhyQuestion(question, traceId);
+  if (isWhyQuestion(question)) {
+    const whyInput = previousContext
+      ? `${previousContext.question} (${question})`
+      : question;
+    return analyzeWhyQuestion(whyInput, traceId);
   }
 
   const gen = await generateSqlFromQuestion(question, previousContext, traceId);
@@ -133,7 +136,41 @@ export async function runAskPipeline(
       }
     }
 
-    const execResult = await executeReadonlySql(check.safeSql!);
+    let execResult;
+    try {
+      execResult = await executeReadonlySql(check.safeSql!);
+    } catch (dbErr) {
+      // Auto-heal 1 time on Postgres runtime error (e.g. ambiguous column reference)
+      const errMsg = dbErr instanceof Error ? dbErr.message : String(dbErr);
+      const retry = await rewriteSqlAfterError(
+        question,
+        check.safeSql!,
+        `PostgreSQL execution error: ${errMsg}`,
+        traceId
+      );
+      totalCost += retry.meta.costUsd;
+      if (!retry.output.sql) {
+        return {
+          status: 'error',
+          definitionsUsed,
+          message: `Could not execute query: ${errMsg}`,
+          costUsd: totalCost,
+          latencyMs: Date.now() - totalStart,
+        };
+      }
+      const recheck = checkSql(retry.output.sql);
+      if (!recheck.ok || !recheck.safeSql) {
+        return {
+          status: 'error',
+          definitionsUsed,
+          message: `Can't answer safely (${recheck.reason}).`,
+          costUsd: totalCost,
+          latencyMs: Date.now() - totalStart,
+        };
+      }
+      check = recheck;
+      execResult = await executeReadonlySql(check.safeSql!);
+    }
     const chart = chooseChart(execResult.columns, execResult.rows);
     const narrative = await generateGroundedNarrative({
       question,
