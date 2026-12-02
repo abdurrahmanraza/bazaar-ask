@@ -92,6 +92,13 @@ CREATE INDEX IF NOT EXISTS idx_store_events_store_date ON store_events(store_id,
 -- App metadata schema (owned/used by bazaar_app, never by bazaar_readonly)
 CREATE SCHEMA IF NOT EXISTS app;
 
+CREATE TABLE IF NOT EXISTS app.conversations (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS app.query_log (
   id BIGSERIAL PRIMARY KEY,
   conversation_id TEXT,
@@ -101,6 +108,7 @@ CREATE TABLE IF NOT EXISTS app.query_log (
   row_count INTEGER NOT NULL DEFAULT 0,
   cost_usd NUMERIC(10, 6) NOT NULL DEFAULT 0,
   latency_ms INTEGER NOT NULL DEFAULT 0,
+  result_json JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

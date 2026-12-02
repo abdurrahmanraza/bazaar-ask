@@ -4,7 +4,13 @@ import cron from 'node-cron';
 import { z } from 'zod';
 import { checkDbHealth } from './db';
 import { runAskPipeline } from './pipeline';
-import { appPool, logQuery } from './appDb';
+import {
+  appPool,
+  ensureAppTables,
+  getLastConversationContext,
+  logQuery,
+  upsertConversation,
+} from './appDb';
 import { checkSql } from './sqlChecker';
 import { executeReadonlySql } from './executor';
 import { loadSemanticLayer } from './semantic';
@@ -48,9 +54,16 @@ app.post('/api/ask', async (req, res) => {
   }
 
   const { question, conversationId } = parsed.data;
-  const prev = conversationId ? conversationContext.get(conversationId) : undefined;
+  let prev = conversationId ? conversationContext.get(conversationId) : undefined;
+  if (!prev && conversationId) {
+    prev = await getLastConversationContext(conversationId);
+  }
 
   try {
+    if (conversationId) {
+      await upsertConversation(conversationId, question).catch(() => {});
+    }
+
     const result = await runAskPipeline(question, prev);
 
     if (conversationId && result.status === 'ok' && result.sql) {
@@ -65,12 +78,60 @@ app.post('/api/ask', async (req, res) => {
       rowCount: result.rowCount ?? 0,
       costUsd: result.costUsd,
       latencyMs: result.latencyMs,
+      resultJson: result,
     });
 
     res.json({ queryLogId, ...result });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to process question';
     res.status(500).json({ status: 'error', message });
+  }
+});
+
+app.get('/api/conversations', async (_req, res) => {
+  try {
+    await ensureAppTables();
+    const result = await appPool.query(
+      `SELECT c.id, c.title, c.updated_at,
+              COUNT(q.id)::int AS message_count
+       FROM app.conversations c
+       LEFT JOIN app.query_log q ON q.conversation_id = c.id
+       GROUP BY c.id, c.title, c.updated_at
+       ORDER BY c.updated_at DESC
+       LIMIT 30`
+    );
+    res.json({ conversations: result.rows });
+  } catch {
+    res.json({ conversations: [] });
+  }
+});
+
+app.get('/api/conversations/:id', async (req, res) => {
+  try {
+    await ensureAppTables();
+    const result = await appPool.query(
+      `SELECT id, question, status, result_json, created_at
+       FROM app.query_log
+       WHERE conversation_id = $1
+       ORDER BY created_at ASC`,
+      [req.params.id]
+    );
+    res.json({ messages: result.rows });
+  } catch {
+    res.json({ messages: [] });
+  }
+});
+
+app.delete('/api/conversations/:id', async (req, res) => {
+  try {
+    await ensureAppTables();
+    await appPool.query(`DELETE FROM app.query_log WHERE conversation_id = $1`, [req.params.id]);
+    await appPool.query(`DELETE FROM app.conversations WHERE id = $1`, [req.params.id]);
+    conversationContext.delete(req.params.id);
+    res.json({ ok: true });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to delete conversation';
+    res.status(500).json({ error: message });
   }
 });
 
