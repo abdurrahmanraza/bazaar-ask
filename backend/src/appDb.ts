@@ -19,18 +19,30 @@ let tablesEnsured = false;
 export async function ensureAppTables(): Promise<void> {
   if (tablesEnsured) return;
   try {
-    await appPool.query(`
-      CREATE TABLE IF NOT EXISTS app.conversations (
-        id TEXT PRIMARY KEY,
-        title TEXT NOT NULL,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      );
-      ALTER TABLE app.query_log ADD COLUMN IF NOT EXISTS result_json JSONB;
-    `);
+    await appPool.query(`SELECT 1 FROM app.conversations LIMIT 1`);
     tablesEnsured = true;
-  } catch (err) {
-    console.error('ensureAppTables warning:', err);
+  } catch {
+    // Fallback: run migration with admin DATABASE_URL if available
+    if (process.env.DATABASE_URL) {
+      const adminPool = new Pool({ connectionString: process.env.DATABASE_URL });
+      try {
+        await adminPool.query(`
+          CREATE TABLE IF NOT EXISTS app.conversations (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          );
+          ALTER TABLE app.query_log ADD COLUMN IF NOT EXISTS result_json JSONB;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA app TO bazaar_app;
+        `);
+        tablesEnsured = true;
+      } catch (err) {
+        console.error('ensureAppTables warning:', err);
+      } finally {
+        await adminPool.end();
+      }
+    }
   }
 }
 
