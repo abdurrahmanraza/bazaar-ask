@@ -167,20 +167,36 @@ export function AnswerCard({
     }).catch(() => {});
   }
 
+  // Format UTC timestamps from pg (e.g. 2026-05-31T18:30:00.000Z) in IST (Asia/Kolkata)
+  const toIstDate = (val: unknown): string => {
+    const raw = String(val ?? '');
+    if (/^\d{4}-\d{2}-\d{2}T/.test(raw)) {
+      const d = new Date(raw);
+      if (!Number.isNaN(d.getTime())) {
+        return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      }
+    }
+    if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+    return raw;
+  };
+
   // Prepare chart-friendly numeric rows
   const chartData = rows.slice(0, 30).map((r) => {
     const out: Record<string, unknown> = { ...r };
     if (chart.xKey && r[chart.xKey]) {
-      const rawX = String(r[chart.xKey]);
-      if (/^\d{4}-\d{2}-\d{2}/.test(rawX)) {
-        out[chart.xKey] = rawX.slice(0, 10);
-      }
+      out[chart.xKey] = toIstDate(r[chart.xKey]);
     }
     for (const yk of chart.yKeys || []) {
       out[yk] = Number(r[yk]);
     }
     return out;
   });
+
+  // Always sort line charts chronologically left-to-right by xKey
+  if (chart.chartType === 'line' && chart.xKey) {
+    const xk = chart.xKey;
+    chartData.sort((a, b) => String(a[xk] ?? '').localeCompare(String(b[xk] ?? '')));
+  }
 
   // For multi-series line chart (e.g. Pune vs Mumbai by month)
   const pivotedLine = (() => {
@@ -313,7 +329,7 @@ export function AnswerCard({
                     const v = row[c];
                     const formatted =
                       typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v)
-                        ? v.slice(0, 10)
+                        ? toIstDate(v)
                         : Number.isFinite(Number(v)) && v !== null && v !== ''
                           ? formatIndianNumber(v, c)
                           : String(v ?? '');
