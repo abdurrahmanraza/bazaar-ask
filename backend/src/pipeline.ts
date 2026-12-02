@@ -75,11 +75,18 @@ export async function runAskPipeline(
       };
     }
 
-    if (!gen.output.sql) {
+    if (!gen.output.sql || !gen.output.sql.trim()) {
       return {
-        status: 'error',
+        status: 'clarify',
         definitionsUsed: gen.output.definitionsUsed,
-        message: "Couldn't generate a valid SQL query for this question.",
+        clarification: {
+          question: 'Could you please ask a specific English retail question (for example, a store, category, or date range)?',
+          options: [
+            'Top 5 categories by margin this financial year',
+            'Pune vs Mumbai net sales by month for the last 6 months',
+            'Why did Baner store sales drop from Nov 16 to Nov 22, 2026?',
+          ],
+        },
         costUsd: totalCost,
         latencyMs: Date.now() - totalStart,
       };
