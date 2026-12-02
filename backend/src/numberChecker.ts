@@ -28,7 +28,7 @@ export function extractNumbersFromText(text: string): { raw: string; value: numb
   const results: { raw: string; value: number }[] = [];
   // Match numbers like 12,50,000.50 or -23.3% or 52.62 lakh or 1.5 crore or 10k
   const regex =
-    /(?<![A-Za-z0-9_])(-?\d{1,3}(?:,\d{2,3})*(?:\.\d+)?|-?\d+(?:\.\d+)?)\s*(lakh|lakhs|lac|lacs|crore|crores|cr|k|%)?/gi;
+    /(?<![A-Za-z0-9_])(-?\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|-?\d+(?:\.\d+)?)\s*(lakh|lakhs|lac|lacs|crore|crores|cr|thousand|million|k|%)?/gi;
 
   let match: RegExpExecArray | null;
   while ((match = regex.exec(text)) !== null) {
@@ -42,7 +42,9 @@ export function extractNumbersFromText(text: string): { raw: string; value: numb
       scaled = base * 1e5;
     } else if (unit === 'crore' || unit === 'crores' || unit === 'cr') {
       scaled = base * 1e7;
-    } else if (unit === 'k') {
+    } else if (unit === 'million') {
+      scaled = base * 1e6;
+    } else if (unit === 'k' || unit === 'thousand') {
       scaled = base * 1e3;
     }
 
@@ -95,6 +97,13 @@ export function buildResultFacts(
         allowed.add(val.getUTCFullYear());
         allowed.add(val.getUTCMonth() + 1);
         allowed.add(val.getUTCDate());
+        allowed.add(val.getUTCHours());
+        allowed.add(val.getUTCMinutes());
+        allowed.add(val.getUTCSeconds());
+        allowed.add(val.getUTCMilliseconds());
+        allowed.add(val.getFullYear());
+        allowed.add(val.getMonth() + 1);
+        allowed.add(val.getDate());
       }
     }
   }

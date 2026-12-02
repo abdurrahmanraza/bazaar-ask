@@ -142,12 +142,14 @@ STRICT RULES:
 
   if (!check.ok) {
     const badList = check.ungrounded.map((u) => u.raw).join(', ');
+    console.warn(`[numberChecker] Rewrite triggered. Ungrounded: [${badList}] in: "${text}"`);
     const retryPrompt = `${basePrompt}\n\nYour previous explanation contained ungrounded numbers not present in FACTS: [${badList}].\nRewrite in 2-4 sentences using ONLY exact numbers from FACTS.`;
     text = await callNarrator(retryPrompt, 'gemini-narrative-rewrite');
     check = verifyNarrativeNumbers(text, facts.allowedNumbers);
   }
 
   if (!check.ok) {
+    console.warn(`[numberChecker] Dropped narrative after rewrite. Ungrounded:`, check.ungrounded);
     return {
       explanation: null,
       costUsd: Number(totalCost.toFixed(6)),
