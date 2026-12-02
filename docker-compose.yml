@@ -25,5 +25,39 @@ services:
       - "8025:8025"
       - "1025:1025"
 
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "4000:4000"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres_dev_password@db:5432/bazaar_ask
+      READONLY_DATABASE_URL: postgresql://bazaar_readonly:bazaar_readonly_pass@db:5432/bazaar_ask
+      APP_DATABASE_URL: postgresql://bazaar_app:bazaar_app_pass@db:5432/bazaar_ask
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      CORS_ORIGIN: http://localhost:3000
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:4000
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
 volumes:
   pgdata:

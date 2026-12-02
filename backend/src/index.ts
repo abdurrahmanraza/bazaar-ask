@@ -9,6 +9,7 @@ import { checkSql } from './sqlChecker';
 import { executeReadonlySql } from './executor';
 import { loadSemanticLayer } from './semantic';
 import { chooseChart } from './chartChooser';
+import { buildWeeklyInsight, sendWeeklyTestEmail } from './emailService';
 
 const app = express();
 const port = Number(process.env.PORT) || 4000;
@@ -206,6 +207,32 @@ app.post('/api/pins/refresh', async (_req, res) => {
 // Daily automatic pin refresh at 06:00 AM
 cron.schedule('0 6 * * *', () => {
   refreshAllPins().catch((e) => console.error('Daily pin refresh failed:', e));
+});
+
+// Weekly Monday insight email at 08:00 AM (test mode only)
+cron.schedule('0 8 * * 1', () => {
+  sendWeeklyTestEmail().catch((e) => console.error('Weekly email cron failed:', e));
+});
+
+app.get('/api/email/preview', async (_req, res) => {
+  try {
+    const preview = await buildWeeklyInsight();
+    res.json(preview);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to build email preview';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/email/send-test', async (req, res) => {
+  try {
+    const to = typeof req.body?.to === 'string' && req.body.to.trim() ? req.body.to.trim() : undefined;
+    const result = await sendWeeklyTestEmail(to);
+    res.json(result);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to send test email';
+    res.status(500).json({ error: message });
+  }
 });
 
 app.post('/api/export-csv', async (req, res) => {

@@ -7,6 +7,11 @@ import {
 import { estimateCostUsd, sendLangfuseOtelTrace } from './llm';
 
 const MODEL_NAME = process.env.LLM_MODEL || 'gemini-3.5-flash-lite';
+const NARRATIVE_FALLBACKS = [
+  MODEL_NAME,
+  'gemini-3.1-flash-lite',
+  'gemini-2.5-flash-lite',
+].filter((v, i, a) => a.indexOf(v) === i);
 
 let aiClient: GoogleGenAI | null = null;
 function getAi(): GoogleGenAI {
@@ -82,11 +87,33 @@ STRICT RULES:
 
   const callNarrator = async (prompt: string, spanName: string) => {
     const startMs = Date.now();
-    const res = await ai.models.generateContent({
-      model: MODEL_NAME,
-      contents: prompt,
-      config: { systemInstruction, temperature: 0 },
-    });
+    let res: Awaited<ReturnType<typeof ai.models.generateContent>> | null = null;
+    let usedModel = MODEL_NAME;
+    let lastErr: unknown;
+
+    for (const model of NARRATIVE_FALLBACKS) {
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          res = await ai.models.generateContent({
+            model,
+            contents: prompt,
+            config: { systemInstruction, temperature: 0 },
+          });
+          usedModel = model;
+          break;
+        } catch (err) {
+          lastErr = err;
+          const msg = err instanceof Error ? err.message : String(err);
+          if (!(msg.includes('429') || msg.includes('503') || msg.includes('UNAVAILABLE'))) {
+            throw err;
+          }
+          if (attempt === 1) await new Promise((r) => setTimeout(r, 1500));
+        }
+      }
+      if (res) break;
+    }
+    if (!res) throw lastErr;
+
     const endMs = Date.now();
     const inTok = res.usageMetadata?.promptTokenCount ?? 0;
     const outTok = res.usageMetadata?.candidatesTokenCount ?? 0;
@@ -97,7 +124,7 @@ STRICT RULES:
     await sendLangfuseOtelTrace({
       traceIdHex: params.traceIdHex,
       spanName,
-      model: MODEL_NAME,
+      model: usedModel,
       input: prompt,
       output: text,
       inputTokens: inTok,
