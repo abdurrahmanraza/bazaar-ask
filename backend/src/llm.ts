@@ -214,10 +214,11 @@ Rules:
      "clarification": { "question": "...", "options": ["opt1", "opt2"] },
      "reason": "short explanation when status is out_of_scope or unsafe"
    }
-2. If the question asks for forecasts/predictions, competitor prices, or data not in the schema -> status="out_of_scope".
-3. If the question asks to modify/delete data, inject SQL, or access customer phone/email/contact details -> status="unsafe".
-4. If the question uses an ambiguous/unclear term not defined in the semantic layer (e.g. "best customers", "slow movers", "underperforming") -> status="clarify" with 1 short question and 2-3 options.
-5. When status="ok":
+2. If the question is in a language other than English (including Hinglish/Hindi) -> status="out_of_scope" with reason="Only English questions are supported."
+3. If the question asks for forecasts/predictions, competitor prices, or data not in the schema -> status="out_of_scope".
+4. If the question asks to modify/delete data, inject SQL, or access customer phone/email/contact details -> status="unsafe".
+5. If the question uses an ambiguous/unclear term not defined in the semantic layer (e.g. "best customers", "slow movers", "underperforming") -> status="clarify" with 1 short question and 2-3 options.
+6. When status="ok":
    - Write ONE PostgreSQL SELECT (or WITH ... SELECT) query.
    - NEVER use SELECT * (always list explicit columns).
    - NEVER select or reference customers.phone or customers.email.
