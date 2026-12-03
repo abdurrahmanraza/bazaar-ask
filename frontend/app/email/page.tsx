@@ -245,8 +245,8 @@ export default function EmailPreviewPage() {
               <iframe
                 title="Weekly Summary Email Preview"
                 srcDoc={data.html}
-                sandbox=""
-                className="h-[420px] w-full border-0 bg-white"
+                sandbox="allow-popups allow-popups-to-escape-sandbox"
+                className="h-[640px] w-full border-0 bg-white"
               />
             </div>
           </>

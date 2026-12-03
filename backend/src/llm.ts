@@ -1,4 +1,4 @@
-  import path from 'path';
+import path from 'path';
 import crypto from 'crypto';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';

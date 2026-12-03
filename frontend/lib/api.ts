@@ -44,6 +44,9 @@ export interface AskResponse {
 export function formatIndianNumber(val: unknown, colName = ''): string {
   const num = Number(val);
   if (!Number.isFinite(num)) return String(val ?? '');
+  if (/^(id|.*_id)$/i.test(colName.trim())) {
+    return String(Math.trunc(num));
+  }
   const isNonCurrency =
     /count|qty|quantity|transactions|visitors|footfall|orders|items|pct|percent|rate|margin|days|id$/i.test(
       colName
@@ -58,7 +61,11 @@ export function formatIndianNumber(val: unknown, colName = ''): string {
     const sign = num < 0 ? '-' : '';
     if (abs >= 1e7) return `${sign}₹${(abs / 1e7).toFixed(2)} Cr`;
     if (abs >= 1e5) return `${sign}₹${(abs / 1e5).toFixed(2)} L`;
-    return `${sign}₹${abs.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+    const hasDecimals = Math.round(abs * 100) % 100 !== 0;
+    return `${sign}₹${abs.toLocaleString('en-IN', {
+      minimumFractionDigits: hasDecimals ? 2 : 0,
+      maximumFractionDigits: 2,
+    })}`;
   }
   if (/pct|percent|rate|margin/i.test(colName)) {
     return `${num.toLocaleString('en-IN', { maximumFractionDigits: 2 })}%`;

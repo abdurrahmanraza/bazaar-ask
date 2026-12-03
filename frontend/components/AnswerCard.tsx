@@ -495,6 +495,50 @@ export function AnswerCard({
           const displayRows = usePivotedTable ? pivotedLine!.data : rows.slice(0, 25);
           const valueColHint = usePivotedTable ? chart.yKeys![0] : '';
 
+          // Compute smart column totals (skipping dates, IDs, rates, percentages, averages)
+          const nonAdditiveRe = /pct|percent|rate|margin|ratio|avg|mean|price|id|year|month|day|date|joined/i;
+          const totalSourceRows = usePivotedTable ? pivotedLine!.data : rows;
+          const colTotals: Record<string, number | null> = {};
+          let hasAnyTotal = false;
+
+          if (totalSourceRows.length >= 2) {
+            displayCols.forEach((c, colIdx) => {
+              const colHint = usePivotedTable && c !== chart.xKey ? valueColHint : c;
+              if (colIdx === 0 && !usePivotedTable && nonAdditiveRe.test(c)) {
+                colTotals[c] = null;
+                return;
+              }
+              if (c === chart.xKey || nonAdditiveRe.test(colHint)) {
+                colTotals[c] = null;
+                return;
+              }
+              let sum = 0;
+              let numericCount = 0;
+              let invalid = false;
+              for (const r of totalSourceRows) {
+                const val = r[c];
+                if (val === null || val === undefined || val === '') continue;
+                if (typeof val === 'boolean' || (typeof val === 'string' && !/^-?\d+(\.\d+)?$/.test(val.trim()))) {
+                  invalid = true;
+                  break;
+                }
+                const num = Number(val);
+                if (!Number.isFinite(num)) {
+                  invalid = true;
+                  break;
+                }
+                sum += num;
+                numericCount++;
+              }
+              if (!invalid && numericCount > 0) {
+                colTotals[c] = sum;
+                hasAnyTotal = true;
+              } else {
+                colTotals[c] = null;
+              }
+            });
+          }
+
           return (
             <div className="overflow-x-auto rounded-xl border border-[#E2E8F0]">
               <table className="min-w-full divide-y divide-[#E2E8F0] text-xs sm:text-sm">
@@ -516,14 +560,21 @@ export function AnswerCard({
                       {displayCols.map((c) => {
                         const v = row[c];
                         const colHint = usePivotedTable && c !== chart.xKey ? valueColHint : c;
-                        const formatted =
-                          typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v)
+                        const isEmpty = v === null || v === undefined || v === '';
+                        const formatted = isEmpty
+                          ? '—'
+                          : typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v)
                             ? toIstDate(v)
-                            : Number.isFinite(Number(v)) && v !== null && v !== ''
+                            : Number.isFinite(Number(v))
                               ? formatIndianNumber(v, colHint)
-                              : String(v ?? '');
+                              : String(v);
                         return (
-                          <td key={c} className="whitespace-nowrap px-3 py-2 text-[#334155]">
+                          <td
+                            key={c}
+                            className={`whitespace-nowrap px-3 py-2 ${
+                              isEmpty ? 'text-[#CBD5E1]' : 'text-[#334155]'
+                            }`}
+                          >
                             {formatted}
                           </td>
                         );
@@ -531,6 +582,34 @@ export function AnswerCard({
                     </tr>
                   ))}
                 </tbody>
+                {hasAnyTotal && (
+                  <tfoot className="bg-[#F0FDFA]/70 border-t-2 border-[#CCFBF1] tabular-nums">
+                    <tr>
+                      {displayCols.map((c, idx) => {
+                        const colHint = usePivotedTable && c !== chart.xKey ? valueColHint : c;
+                        const totalVal = colTotals[c];
+                        if (idx === 0 && totalVal === null) {
+                          return (
+                            <td
+                              key={c}
+                              className="whitespace-nowrap px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-[#0F766E]"
+                            >
+                              Total
+                            </td>
+                          );
+                        }
+                        return (
+                          <td
+                            key={c}
+                            className="whitespace-nowrap px-3 py-2.5 font-bold text-[#0F172A]"
+                          >
+                            {totalVal !== null ? formatIndianNumber(totalVal, colHint) : '—'}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  </tfoot>
+                )}
               </table>
             </div>
           );

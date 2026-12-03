@@ -110,48 +110,128 @@ export async function buildWeeklyInsight(): Promise<WeeklyInsightData> {
     ...topChanges.flatMap((c) => [c.prevSales, c.curSales])
   );
 
+  const appUrl = process.env.CORS_ORIGIN || 'http://localhost:3000';
+
   const cardsHtml = topChanges
-    .map((item) => {
-      const prevWidth = Math.max(4, Math.round((item.prevSales / maxSales) * 100));
-      const curWidth = Math.max(4, Math.round((item.curSales / maxSales) * 100));
-      const badgeColor = item.pctChange >= 0 ? '#047857' : '#be123c';
-      const badgeBg = item.pctChange >= 0 ? '#ecfdf5' : '#fff1f2';
+    .map((item, idx) => {
+      const isPositive = item.pctChange >= 0;
+      const prevWidth = Math.max(6, Math.round((item.prevSales / maxSales) * 100));
+      const curWidth = Math.max(6, Math.round((item.curSales / maxSales) * 100));
+      const badgeColor = isPositive ? '#15803D' : '#DC2626';
+      const badgeBg = isPositive ? '#DCFCE7' : '#FEE2E2';
+      const curBarColor = isPositive ? '#0D9488' : '#DC2626';
+      const arrow = isPositive ? '&#9650;' : '&#9660;';
+      const sign = isPositive ? '+' : '';
 
       return `
-      <div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin-bottom:14px;background:#ffffff;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <span style="font-size:14px;font-weight:700;color:#0f172a;">[${item.entityType}] ${item.name}</span>
-          <span style="font-size:12px;font-weight:700;color:${badgeColor};background:${badgeBg};padding:3px 10px;border-radius:999px;">
-            ${item.pctChange >= 0 ? '+' : ''}${item.pctChange}%
-          </span>
-        </div>
-        <p style="margin:0 0 10px 0;font-size:13px;color:#334155;">${item.oneLineExplanation}</p>
-        <div style="font-size:11px;color:#64748b;margin-bottom:4px;">Prior Week (${formatInrIndian(item.prevSales)})</div>
-        <div style="background:#f1f5f9;border-radius:6px;height:10px;width:100%;margin-bottom:8px;">
-          <div style="background:#94a3b8;border-radius:6px;height:10px;width:${prevWidth}%;"></div>
-        </div>
-        <div style="font-size:11px;color:#0f766e;margin-bottom:4px;">Current Week (${formatInrIndian(item.curSales)})</div>
-        <div style="background:#f1f5f9;border-radius:6px;height:10px;width:100%;">
-          <div style="background:#0d9488;border-radius:6px;height:10px;width:${curWidth}%;"></div>
-        </div>
-      </div>`;
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #E2E8F0;border-radius:12px;background:#FFFFFF;margin-bottom:14px;border-collapse:separate;">
+        <tr>
+          <td style="padding:18px 20px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+              <tr>
+                <td valign="middle" style="padding-bottom:8px;">
+                  <span style="display:inline-block;font-size:10px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#0F766E;background:#F0FDFA;border:1px solid #CCFBF1;padding:3px 8px;border-radius:6px;margin-right:6px;">#${idx + 1} &middot; ${item.entityType}</span>
+                </td>
+                <td align="right" valign="middle" style="padding-bottom:8px;">
+                  <span style="display:inline-block;font-size:12px;font-weight:700;color:${badgeColor};background:${badgeBg};padding:4px 10px;border-radius:999px;">${arrow} ${sign}${item.pctChange}%</span>
+                </td>
+              </tr>
+            </table>
+            <div style="font-size:17px;font-weight:700;color:#0F172A;margin:0 0 6px 0;line-height:1.3;">${item.name}</div>
+            <p style="margin:0 0 14px 0;font-size:13px;line-height:1.55;color:#475569;">${item.oneLineExplanation}</p>
+
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F8FAFC;border:1px solid #F1F5F9;border-radius:8px;">
+              <tr>
+                <td style="padding:12px 14px;">
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:4px;">
+                    <tr>
+                      <td style="font-size:11px;font-weight:600;color:#64748B;">Prior Week</td>
+                      <td align="right" style="font-size:12px;font-weight:600;color:#475569;">${formatInrIndian(item.prevSales)}</td>
+                    </tr>
+                  </table>
+                  <div style="background:#E2E8F0;border-radius:999px;height:8px;width:100%;margin-bottom:10px;overflow:hidden;">
+                    <div style="background:#94A3B8;border-radius:999px;height:8px;width:${prevWidth}%;"></div>
+                  </div>
+
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:4px;">
+                    <tr>
+                      <td style="font-size:11px;font-weight:600;color:#0F766E;">Current Week</td>
+                      <td align="right" style="font-size:12px;font-weight:700;color:#0F172A;">${formatInrIndian(item.curSales)}</td>
+                    </tr>
+                  </table>
+                  <div style="background:#E2E8F0;border-radius:999px;height:8px;width:100%;overflow:hidden;">
+                    <div style="background:${curBarColor};border-radius:999px;height:8px;width:${curWidth}%;"></div>
+                  </div>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>`;
     })
     .join('\n');
 
   const html = `<!DOCTYPE html>
-<html>
-<body style="font-family:Arial,sans-serif;background:#f8fafc;padding:24px;color:#0f172a;">
-  <div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;padding:24px;">
-    <div style="font-size:12px;font-weight:700;color:#0f766e;text-transform:uppercase;letter-spacing:0.05em;">BazaarAsk · Weekly Retail Insight</div>
-    <h1 style="font-size:20px;margin:6px 0 4px 0;">Top 3 Week-on-Week Changes</h1>
-    <p style="font-size:13px;color:#64748b;margin:0 0 20px 0;">
-      Comparing <strong>${curStart} to ${curEnd}</strong> vs <strong>${prevStart} to ${prevEnd}</strong>
-    </p>
-    ${cardsHtml}
-    <p style="font-size:11px;color:#94a3b8;margin-top:20px;border-top:1px solid #f1f5f9;padding-top:12px;">
-      Sent automatically by BazaarAsk (Test Mode) · BazaarPlus Analytics
-    </p>
-  </div>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BazaarAsk Weekly Retail Insight</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet" />
+</head>
+<body style="margin:0;padding:0;background-color:#F1F5F9;font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0F172A;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#F1F5F9;padding:28px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background-color:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;overflow:hidden;">
+          <!-- Header Banner -->
+          <tr>
+            <td style="background-color:#0F766E;padding:24px 28px;color:#FFFFFF;">
+              <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#CCFBF1;margin-bottom:6px;">
+                BazaarAsk &middot; Weekly Retail Digest
+              </div>
+              <h1 style="margin:0 0 6px 0;font-family:'Plus Jakarta Sans','Inter',sans-serif;font-size:22px;font-weight:700;line-height:1.25;color:#FFFFFF;">
+                Top 3 Week-on-Week Movers
+              </h1>
+              <div style="font-size:13px;color:#E2E8F0;">
+                Comparing <strong style="color:#FFFFFF;">${curStart} to ${curEnd}</strong> vs ${prevStart} to ${prevEnd}
+              </div>
+            </td>
+          </tr>
+
+          <!-- Body -->
+          <tr>
+            <td style="padding:24px 24px 12px 24px;background-color:#F8FAFC;">
+              <p style="margin:0 0 18px 0;font-size:13px;line-height:1.5;color:#475569;">
+                Here are the 3 largest sales shifts across all <strong style="color:#0F172A;">12 BazaarPlus stores</strong> and <strong style="color:#0F172A;">5 product categories</strong> this week:
+              </p>
+              ${cardsHtml}
+
+              <!-- CTA -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px;margin-bottom:8px;">
+                <tr>
+                  <td align="center" style="padding:8px 0 4px 0;">
+                    <a href="${appUrl}/dashboard" target="_blank" rel="noopener noreferrer" style="display:inline-block;background-color:#0F766E;color:#FFFFFF;text-decoration:none;font-size:13px;font-weight:600;padding:11px 22px;border-radius:10px;">
+                      Open Pinned Dashboard &rarr;
+                    </a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="padding:16px 24px;background-color:#FFFFFF;border-top:1px solid #E2E8F0;text-align:center;">
+              <p style="margin:0;font-size:11px;line-height:1.5;color:#64748B;">
+                Sent automatically every Monday at 08:00 AM &middot; Verified from BazaarPlus PostgreSQL (Test Mode)
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
 </body>
 </html>`;
 
@@ -174,13 +254,17 @@ export async function sendWeeklyTestEmail(toAddress?: string): Promise<{
 
   const host = process.env.SMTP_HOST || 'localhost';
   const port = Number(process.env.SMTP_PORT || '1025');
-  const from = process.env.EMAIL_FROM || 'insights@bazaarplus.local';
+  const secure = process.env.SMTP_SECURE === 'true' || port === 465;
+  const user = process.env.SMTP_USER;
+  const pass = process.env.SMTP_PASS;
+  const from = process.env.EMAIL_FROM || user || 'insights@bazaarplus.local';
   const to = toAddress || process.env.EMAIL_TO || 'manager@bazaarplus.local';
 
   const transporter = nodemailer.createTransport({
     host,
     port,
-    secure: false,
+    secure,
+    ...(user && pass ? { auth: { user, pass } } : {}),
   });
 
   try {
