@@ -16,6 +16,7 @@ import { executeReadonlySql } from './executor';
 import { loadSemanticLayer } from './semantic';
 import { chooseChart } from './chartChooser';
 import { buildWeeklyInsight, sendWeeklyTestEmail } from './emailService';
+import { analyzeWhyQuestion } from './whyAnalyser';
 
 const app = express();
 const port = Number(process.env.PORT) || 4000;
@@ -236,6 +237,30 @@ app.post('/api/pins', async (req, res) => {
   }
 });
 
+app.patch('/api/pins/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+  if (!Number.isFinite(id) || !title || title.length > 120) {
+    res.status(400).json({ error: 'Valid pin id and title (1-120 chars) required' });
+    return;
+  }
+  try {
+    const result = await appPool.query(
+      `UPDATE app.pins SET title = $1 WHERE id = $2
+       RETURNING id, title, question, sql_text, chart_type, last_result, last_refreshed_at, created_at`,
+      [title, id]
+    );
+    if (result.rows.length === 0) {
+      res.status(404).json({ error: 'Pin not found' });
+      return;
+    }
+    res.json({ pin: result.rows[0] });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to rename pin';
+    res.status(500).json({ error: message });
+  }
+});
+
 app.delete('/api/pins/:id', async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
@@ -252,18 +277,68 @@ app.delete('/api/pins/:id', async (req, res) => {
 });
 
 async function refreshAllPins(): Promise<number> {
-  const pinsRes = await appPool.query(`SELECT id, sql_text FROM app.pins`);
+  const pinsRes = await appPool.query(`SELECT id, question, sql_text, last_result FROM app.pins`);
   let refreshed = 0;
   for (const pin of pinsRes.rows) {
-    const check = checkSql(pin.sql_text);
-    if (!check.ok || !check.safeSql) continue;
     try {
+      const isRelativeWhy =
+        Boolean(pin.last_result?.whySummary) &&
+        /\b(last|this|yesterday|today|recent|past)\b/i.test(String(pin.question || ''));
+
+      if (isRelativeWhy) {
+        const whyRes = await analyzeWhyQuestion(String(pin.question));
+        if (whyRes.status === 'ok' && whyRes.sql && whyRes.rows && whyRes.columns && whyRes.chart) {
+          await appPool.query(
+            `UPDATE app.pins SET sql_text = $1, last_result = $2, chart_type = $3, last_refreshed_at = NOW() WHERE id = $4`,
+            [
+              whyRes.sql,
+              JSON.stringify({
+                columns: whyRes.columns,
+                rows: whyRes.rows.slice(0, 50),
+                chart: whyRes.chart,
+                ...(whyRes.explanation ? { explanation: whyRes.explanation } : {}),
+                ...(whyRes.why
+                  ? {
+                      whySummary: {
+                        pctChange: whyRes.why.pctChange,
+                        period: whyRes.why.period,
+                        previousPeriod: whyRes.why.previousPeriod,
+                        evidence: whyRes.why.evidence.slice(0, 2),
+                      },
+                    }
+                  : {}),
+              }),
+              whyRes.chart.chartType,
+              pin.id,
+            ]
+          );
+          refreshed++;
+          continue;
+        }
+      }
+
+      const check = checkSql(pin.sql_text);
+      if (!check.ok || !check.safeSql) continue;
       const exec = await executeReadonlySql(check.safeSql);
       const chart = chooseChart(exec.columns, exec.rows);
+      const prevExplanation =
+        pin.last_result && typeof pin.last_result.explanation === 'string'
+          ? pin.last_result.explanation
+          : undefined;
+      const prevWhySummary =
+        pin.last_result && pin.last_result.whySummary
+          ? pin.last_result.whySummary
+          : undefined;
       await appPool.query(
         `UPDATE app.pins SET last_result = $1, chart_type = $2, last_refreshed_at = NOW() WHERE id = $3`,
         [
-          JSON.stringify({ columns: exec.columns, rows: exec.rows.slice(0, 50), chart }),
+          JSON.stringify({
+            columns: exec.columns,
+            rows: exec.rows.slice(0, 50),
+            chart,
+            ...(prevExplanation ? { explanation: prevExplanation } : {}),
+            ...(prevWhySummary ? { whySummary: prevWhySummary } : {}),
+          }),
           chart.chartType,
           pin.id,
         ]

@@ -71,6 +71,67 @@ interface HistoryItem {
   id: string;
   question: string;
   response: AskResponse;
+  isNew?: boolean;
+}
+
+const REASONING_STEPS = [
+  'Understanding question & semantic definitions',
+  'Generating safe read-only SQL',
+  'Querying BazaarPlus PostgreSQL data',
+  'Verifying every number & preparing insights',
+];
+
+function LiveReasoningLoader() {
+  const [stepIdx, setStepIdx] = useState(0);
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      setStepIdx((prev) => (prev < REASONING_STEPS.length - 1 ? prev + 1 : prev));
+    }, 650);
+    return () => clearInterval(t);
+  }, []);
+
+  return (
+    <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 sm:p-6 shadow-sm space-y-4">
+      <div className="flex items-center gap-2.5">
+        <span className="relative flex h-2.5 w-2.5">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#0D9488] opacity-75" />
+          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#0F766E]" />
+        </span>
+        <span className="text-[13px] font-semibold text-[#0F172A]">
+          Analyzing BazaarPlus data...
+        </span>
+      </div>
+
+      <div className="space-y-2.5 pl-1">
+        {REASONING_STEPS.map((label, idx) => {
+          const done = idx < stepIdx;
+          const active = idx === stepIdx;
+          return (
+            <div
+              key={label}
+              className={`flex items-center gap-2.5 text-[12.5px] transition-opacity duration-300 ${
+                idx > stepIdx ? 'opacity-35' : 'opacity-100'
+              }`}
+            >
+              {done ? (
+                <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#DCFCE7] text-[#15803D] text-[10px] font-bold">
+                  ✓
+                </span>
+              ) : active ? (
+                <span className="h-4 w-4 shrink-0 rounded-full border-2 border-[#0D9488] border-t-transparent animate-spin" />
+              ) : (
+                <span className="h-4 w-4 shrink-0 rounded-full border border-[#CBD5E1]" />
+              )}
+              <span className={active ? 'font-medium text-[#0F766E]' : 'text-[#475569]'}>
+                {label}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 interface ConversationSummary {
@@ -188,7 +249,7 @@ export default function AskPage() {
       const data: AskResponse = await res.json();
       setHistory((prev) => [
         ...prev,
-        { id: `${Date.now()}`, question: trimmed, response: data },
+        { id: `${Date.now()}`, question: trimmed, response: data, isNew: true },
       ]);
       setChatRefreshKey((k) => k + 1);
     } catch (err) {
@@ -315,6 +376,7 @@ export default function AskPage() {
                   <AnswerCard
                     question={item.question}
                     response={item.response}
+                    isNew={Boolean(item.isNew)}
                     initiallyPinned={item.question.toLowerCase() in pinnedPins}
                     pinnedId={pinnedPins[item.question.toLowerCase()] ?? null}
                     onPinned={(q, pinId) =>
@@ -341,11 +403,7 @@ export default function AskPage() {
                       </div>
                     </div>
                   )}
-                  <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-sm animate-pulse space-y-3">
-                    <div className="h-4 w-2/3 rounded bg-[#E2E8F0]" />
-                    <div className="h-40 w-full rounded-xl bg-[#F1F5F9]" />
-                    <div className="h-3 w-full rounded bg-[#E2E8F0]" />
-                  </div>
+                  <LiveReasoningLoader />
                 </div>
               )}
             </div>

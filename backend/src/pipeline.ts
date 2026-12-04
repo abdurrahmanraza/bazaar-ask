@@ -10,7 +10,7 @@ import { generateGroundedNarrative } from './narrative';
 import { analyzeWhyQuestion, isWhyQuestion, WhyAnalysisResult } from './whyAnalyser';
 
 export interface PipelineResponse {
-  status: 'ok' | 'clarify' | 'out_of_scope' | 'unsafe' | 'error';
+  status: 'ok' | 'clarify' | 'chat' | 'out_of_scope' | 'unsafe' | 'error';
   sql?: string;
   definitionsUsed: string[];
   rows?: Record<string, unknown>[];
@@ -25,18 +25,27 @@ export interface PipelineResponse {
   latencyMs: number;
 }
 
+import type { ConversationContext } from './appDb';
+
 export async function runAskPipeline(
   question: string,
-  previousContext?: { question: string; sql: string }
+  previousContext?: ConversationContext
 ): Promise<PipelineResponse> {
   const totalStart = Date.now();
   const traceId = crypto.randomBytes(16).toString('hex');
   let totalCost = 0;
 
   if (isWhyQuestion(question)) {
-    const whyInput = previousContext
-      ? `${previousContext.question} (${question})`
-      : question;
+    const recentSummary = previousContext?.turns
+      ?.filter((t) => t.status === 'ok')
+      .slice(-2)
+      .map((t) => `${t.question}${t.explanation ? ` -> ${t.explanation}` : ''}`)
+      .join(' | ');
+    const whyInput = recentSummary
+      ? `Context: ${recentSummary}\nCurrent Why question: ${question}`
+      : previousContext
+        ? `${previousContext.question} (${question})`
+        : question;
     return analyzeWhyQuestion(whyInput, traceId);
   }
 
@@ -48,6 +57,18 @@ export async function runAskPipeline(
         status: 'clarify',
         definitionsUsed: gen.output.definitionsUsed,
         clarification: gen.output.clarification ?? undefined,
+        costUsd: totalCost,
+        latencyMs: Date.now() - totalStart,
+      };
+    }
+
+    if (gen.output.status === 'chat') {
+      return {
+        status: 'chat',
+        definitionsUsed: gen.output.definitionsUsed,
+        explanation:
+          gen.output.reply ||
+          'Hello! Ask me any question about BazaarPlus sales, stores, categories, or returns.',
         costUsd: totalCost,
         latencyMs: Date.now() - totalStart,
       };

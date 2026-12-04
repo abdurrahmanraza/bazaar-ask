@@ -63,24 +63,49 @@ export async function upsertConversation(
   );
 }
 
+export interface ConversationTurn {
+  question: string;
+  sql?: string | null;
+  status: string;
+  explanation?: string | null;
+}
+
+export interface ConversationContext {
+  question: string;
+  sql: string;
+  turns?: ConversationTurn[];
+}
+
 export async function getLastConversationContext(
   conversationId: string
-): Promise<{ question: string; sql: string } | undefined> {
+): Promise<ConversationContext | undefined> {
   try {
     const res = await appPool.query(
-      `SELECT question, sql_text
+      `SELECT question, sql_text, status,
+              COALESCE(result_json->>'explanation', result_json->'clarification'->>'question') AS explanation
        FROM app.query_log
-       WHERE conversation_id = $1 AND status = 'ok' AND sql_text IS NOT NULL
+       WHERE conversation_id = $1 AND status IN ('ok', 'clarify')
        ORDER BY created_at DESC
-       LIMIT 1`,
+       LIMIT 4`,
       [conversationId]
     );
-    if (res.rows[0]?.sql_text) {
-      return {
-        question: res.rows[0].question,
-        sql: res.rows[0].sql_text,
-      };
-    }
+    if (res.rows.length === 0) return undefined;
+    const turns: ConversationTurn[] = res.rows
+      .slice()
+      .reverse()
+      .map((r) => ({
+        question: r.question,
+        sql: r.sql_text || null,
+        status: r.status,
+        explanation: r.explanation || null,
+      }));
+    const lastOk = res.rows.find((r) => r.status === 'ok' && r.sql_text);
+    const fallback = res.rows[0];
+    return {
+      question: lastOk?.question || fallback.question,
+      sql: lastOk?.sql_text || '',
+      turns,
+    };
   } catch {
     // Non-fatal
   }

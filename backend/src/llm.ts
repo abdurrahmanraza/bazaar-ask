@@ -8,7 +8,7 @@ import { getSemanticYamlText } from './semantic';
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
 export const SqlGenerationSchema = z.object({
-  status: z.enum(['ok', 'clarify', 'out_of_scope', 'unsafe']),
+  status: z.enum(['ok', 'clarify', 'chat', 'out_of_scope', 'unsafe']),
   sql: z.string().nullish(),
   definitionsUsed: z
     .array(z.string())
@@ -20,6 +20,7 @@ export const SqlGenerationSchema = z.object({
       options: z.array(z.string()).min(2).max(4),
     })
     .nullish(),
+  reply: z.string().nullish(),
   reason: z.string().nullish(),
 });
 
@@ -69,7 +70,7 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): P
   }
 }
 
-async function generateWithRetry(
+export async function generateWithRetry(
   ai: GoogleGenAI,
   contents: string,
   systemInstruction: string
@@ -208,21 +209,30 @@ ${semanticYaml}
 Rules:
 1. Return ONLY valid JSON matching this schema:
    {
-     "status": "ok" | "clarify" | "out_of_scope" | "unsafe",
+     "status": "ok" | "clarify" | "chat" | "out_of_scope" | "unsafe",
      "sql": "PostgreSQL SELECT query when status is ok",
      "definitionsUsed": ["short list of terms/metrics used, e.g. Net sales, Financial year"],
      "clarification": { "question": "...", "options": ["opt1", "opt2"] },
+     "reply": "short 1-3 sentence English answer when status is chat",
      "reason": "short explanation when status is out_of_scope or unsafe"
    }
 2. If the question is in a language other than English (including Hinglish/Hindi) -> status="out_of_scope" with reason="Only English questions are supported."
 3. If the question asks for forecasts/predictions, competitor prices, or data not in the schema -> status="out_of_scope".
 4. If the question asks to modify/delete data, inject SQL, or access customer phone/email/contact details -> status="unsafe".
 5. If the question uses an ambiguous/unclear term not defined in the semantic layer (e.g. "best customers", "slow movers", "underperforming") -> status="clarify" with 1 short question and 2-3 options. IMPORTANT: Every clarification option MUST be a concrete, queryable data question (e.g. "Show top 10 customers by net sales") — NEVER suggest conceptual/meta options like "Explain how X is calculated" or out-of-scope options.
+   HOWEVER:
+   - If a Previous question/SQL is provided and the user gives a follow-up like "for all 12 shops" or "all stores", DO NOT clarify — preserve the previous metric/timeframe and group by store!
+   - If the user asks for "all", "everything", or "full overview" (especially after a clarification), DO NOT clarify again — return status="ok" with a comprehensive summary (net_sales, transactions, footfall, gross_margin_pct).
+5b. Allowed light conversation (status="chat"):
+   - ONLY for English greetings ("hi", "hello", "thanks"), asking what BazaarAsk can do, or asking about BazaarPlus business definitions/formulas from the semantic layer (e.g. "How is net sales calculated?").
+   - Give a concise 1-3 sentence English "reply". NEVER invent or state any sales/metric numbers in "reply".
+   - Hard restrictions still apply: non-English, forecasts, competitor prices, or general off-topic chat (weather, coding, news, etc.) MUST remain status="out_of_scope". PII/write/injection MUST remain status="unsafe".
 6. When status="ok":
    - Write ONE PostgreSQL SELECT (or WITH ... SELECT) query.
    - NEVER use SELECT * (always list explicit columns).
    - NEVER select or reference customers.phone or customers.email.
    - NEVER double-count sales.total when joining sale_items.
+   - When grouping by week (DATE_TRUNC('week', ...)), exclude the incomplete 1-day tail on Monday 2026-11-30 (filter < '2026-11-30') unless the user explicitly asks for Nov 30, so weekly charts don't show an artificial end-of-chart drop.
    - Use clean aliases and LIMIT <= 10000.`;
 }
 
@@ -244,14 +254,31 @@ function parseLlmJson(raw: string): SqlGenerationOutput {
 
 export async function generateSqlFromQuestion(
   question: string,
-  previousContext?: { question: string; sql: string },
+  previousContext?: {
+    question: string;
+    sql: string;
+    turns?: { question: string; sql?: string | null; status: string; explanation?: string | null }[];
+  },
   traceIdHex?: string
 ): Promise<{ output: SqlGenerationOutput; meta: LlmCallMeta }> {
   const ai = getAiClient();
 
-  const userPrompt = previousContext
-    ? `Previous question: "${previousContext.question}"\nPrevious SQL:\n${previousContext.sql}\n\nFollow-up question: "${question}"\nUpdate the query preserving prior metric/context unless changed.`
-    : `Manager question: "${question}"`;
+  let userPrompt = `Manager question: "${question}"`;
+  if (previousContext) {
+    if (previousContext.turns && previousContext.turns.length > 0) {
+      const historyBlock = previousContext.turns
+        .map((t, i) => {
+          const parts = [`Turn ${i + 1} User: "${t.question}"`];
+          if (t.sql) parts.push(`SQL: ${t.sql}`);
+          if (t.explanation) parts.push(`Assistant summary: ${t.explanation}`);
+          return parts.join('\n');
+        })
+        .join('\n\n');
+      userPrompt = `Recent conversation history:\n${historyBlock}\n\nNew follow-up question: "${question}"\nUse the conversation context (metrics, stores, dates, or clarification asked) unless the user clearly changes topic.`;
+    } else {
+      userPrompt = `Previous question: "${previousContext.question}"\nPrevious SQL:\n${previousContext.sql}\n\nFollow-up question: "${question}"\nUpdate the query preserving prior metric/context unless changed.`;
+    }
+  }
 
   const startMs = Date.now();
   const { res: response, usedModel } = await generateWithRetry(

@@ -159,6 +159,14 @@ export function checkSql(rawSql: string): SqlCheckResult {
       }
       map.super().fromTable(t);
     },
+    fromStatement: (fs) => {
+      if (fs.alias) {
+        const aliasName = fs.alias.toLowerCase();
+        cteNames.add(aliasName);
+        aliasToTable.set(aliasName, '__cte__');
+      }
+      map.super().fromStatement(fs);
+    },
   }));
   preCollector.statement(stmt);
 

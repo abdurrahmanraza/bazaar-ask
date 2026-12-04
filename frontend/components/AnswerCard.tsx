@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -31,16 +31,31 @@ import {
   ThumbsUp,
   Wrench,
 } from 'lucide-react';
-import { API_URL, AskResponse, formatIndianNumber } from '@/lib/api';
+import {
+  API_URL,
+  AskResponse,
+  formatHumanDate,
+  formatHumanRange,
+  formatIndianNumber,
+  formatPeriodText,
+} from '@/lib/api';
 
 const CHART_COLORS = ['#0D9488', '#334155', '#D97706', '#7C3AED'];
 
 function renderHighlightedNarrative(text: string) {
   const parts = text.split(
-    /(₹\s*-?\d[\d,]*(?:\.\d+)?(?:\s*(?:lakh|lakhs|lac|lacs|crore|crores|cr))?|-?\d[\d,]*(?:\.\d+)?\s*(?:%|lakh|lakhs|lac|lacs|crore|crores|cr)|-?\d[\d,]*(?:\.\d+)?)/gi
+    /(\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)?|₹\s*-?\d[\d,]*(?:\.\d+)?(?:\s*(?:lakh|lakhs|lac|lacs|crore|crores|cr))?|-?\d[\d,]*(?:\.\d+)?\s*(?:%|lakh|lakhs|lac|lacs|crore|crores|cr)|-?\d[\d,]*(?:\.\d+)?)/gi
   );
   return parts.map((part, idx) => {
     if (!part) return null;
+    if (/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)?$/i.test(part.trim())) {
+      const cleanDate = part.trim().slice(0, 10);
+      return (
+        <span key={idx} className="font-semibold text-[#0F172A] tabular-nums">
+          {cleanDate}
+        </span>
+      );
+    }
     const isNumToken =
       /^(₹\s*)?-?\d[\d,]*(?:\.\d+)?(\s*(%|lakh|lakhs|lac|lacs|crore|crores|cr))?$/i.test(
         part.trim()
@@ -73,6 +88,7 @@ interface AnswerCardProps {
   pinnedId?: number | null;
   onPinned?: (question: string, pinId: number) => void;
   onUnpinned?: (question: string) => void;
+  isNew?: boolean;
 }
 
 export function AnswerCard({
@@ -83,9 +99,11 @@ export function AnswerCard({
   pinnedId = null,
   onPinned,
   onUnpinned,
+  isNew = false,
 }: AnswerCardProps) {
   const [showSql, setShowSql] = useState(false);
   const [showTable, setShowTable] = useState(false);
+  const [showAllEvidence, setShowAllEvidence] = useState(false);
   const [feedback, setFeedback] = useState<'up' | 'down' | null>(null);
   const [pinned, setPinned] = useState(initiallyPinned);
   const [localPinId, setLocalPinId] = useState<number | null>(pinnedId);
@@ -93,10 +111,67 @@ export function AnswerCard({
   const [pinError, setPinError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
 
+  const explanationTokens = (response.explanation || '').split(/(\s+)/);
+  const hasAnimatedRef = useRef(false);
+  const [visibleTokens, setVisibleTokens] = useState<number>(() =>
+    isNew && response.explanation ? 0 : explanationTokens.length
+  );
+
   useEffect(() => {
     setPinned(initiallyPinned);
     setLocalPinId(pinnedId);
   }, [initiallyPinned, pinnedId]);
+
+  useEffect(() => {
+    if (!isNew || !response.explanation || hasAnimatedRef.current) {
+      setVisibleTokens(explanationTokens.length);
+      return;
+    }
+    setVisibleTokens(0);
+    const total = explanationTokens.length;
+    const timer = setInterval(() => {
+      setVisibleTokens((prev) => {
+        if (prev >= total) {
+          hasAnimatedRef.current = true;
+          clearInterval(timer);
+          return total;
+        }
+        return Math.min(total, prev + 2);
+      });
+    }, 45);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isNew, response.explanation]);
+
+  const isStreaming =
+    Boolean(isNew && response.explanation) && visibleTokens < explanationTokens.length;
+  const visibleExplanation = isStreaming
+    ? explanationTokens.slice(0, visibleTokens).join('')
+    : response.explanation || '';
+
+  if (response.status === 'chat') {
+    return (
+      <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 sm:p-5 shadow-xs space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F0FDFA] border border-[#CCFBF1] px-2.5 py-0.5 text-[11px] font-semibold text-[#0F766E]">
+            BazaarAsk Assistant
+          </span>
+          <span className="text-[11px] text-[#94A3B8] tabular-nums">
+            {(response.latencyMs / 1000).toFixed(1)}s · ${response.costUsd.toFixed(4)}
+          </span>
+        </div>
+        <p className="text-[14.5px] leading-[1.7] text-[#1E293B]">
+          {renderHighlightedNarrative(visibleExplanation)}
+          {isStreaming && (
+            <span
+              aria-hidden="true"
+              className="inline-block w-[3px] h-[16px] ml-1 align-middle bg-[#0D9488] animate-pulse rounded-full"
+            />
+          )}
+        </p>
+      </div>
+    );
+  }
 
   if (response.status === 'clarify' && response.clarification) {
     return (
@@ -233,7 +308,20 @@ export function AnswerCard({
           question,
           sql: response.sql,
           chartType: chart.chartType,
-          result: { columns, rows: rows.slice(0, 50), chart },
+          result: {
+            columns,
+            rows: rows.slice(0, 50),
+            chart,
+            explanation: response.explanation || undefined,
+            whySummary: response.why
+              ? {
+                  pctChange: response.why.pctChange,
+                  period: response.why.period,
+                  previousPeriod: response.why.previousPeriod,
+                  evidence: response.why.evidence.slice(0, 2),
+                }
+              : undefined,
+          },
         }),
       });
       if (res.ok) {
@@ -330,55 +418,25 @@ export function AnswerCard({
 
   return (
     <article className="rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden shadow-xs flex flex-col">
-      {/* Stitch Card Header: Question + Meta + Definition Pills */}
-      <header className="px-4 py-4 sm:px-6 border-b border-[#E2E8F0] space-y-2.5">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <h3 className="text-[17px] sm:text-[18px] font-semibold text-[#0F172A] leading-snug">
-            {question}
-          </h3>
-          <span className="text-[12px] font-medium text-[#64748B] tabular-nums shrink-0">
-            {(response.latencyMs / 1000).toFixed(1)}s · ${response.costUsd.toFixed(4)}
-          </span>
-        </div>
-
-        {response.definitionsUsed.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[12px] font-medium text-[#64748B]">
-              Definitions used:
-            </span>
-            {response.definitionsUsed.map((def) => (
-              <span
-                key={def}
-                className="inline-flex items-center rounded-full bg-[#F1F5F9] border border-[#E2E8F0] px-2.5 py-0.5 text-[11px] font-medium text-[#475569]"
-              >
-                {def}
-              </span>
-            ))}
-          </div>
-        )}
-      </header>
-
-      {/* Card Body */}
+      {/* Card Body: Starts directly with the Answer */}
       <div className="p-4 sm:p-6 space-y-5">
-        {/* Verified Grounded Explanation Box */}
+        {/* Grounded Explanation Box */}
         {response.explanation && (
-          <div className="rounded-xl border border-[#CCFBF1] bg-[#F0FDFA]/60 p-4 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-[11px] font-semibold text-[#14532D]">
-                <BadgeCheck className="h-3.5 w-3.5" />
-                <span>Verified from query result</span>
-              </span>
-              <span className="text-[11px] font-medium text-[#64748B] tabular-nums">
-                {rows.length} {rows.length === 1 ? 'row' : 'rows'}
-              </span>
-            </div>
+          <div className="rounded-xl border border-[#CCFBF1] bg-[#F0FDFA]/50 p-4">
             <p className="text-[14.5px] leading-[1.7] text-[#1E293B]">
-              {renderHighlightedNarrative(response.explanation)}
+              {renderHighlightedNarrative(visibleExplanation)}
+              {isStreaming && (
+                <span
+                  aria-hidden="true"
+                  className="inline-block w-[3px] h-[16px] ml-1 align-middle bg-[#0D9488] animate-pulse rounded-full"
+                />
+              )}
             </p>
           </div>
         )}
 
         {/* Segmented Chart / Table Switcher */}
+        <div className={`space-y-4 transition-all duration-500 ${isStreaming ? 'opacity-25 translate-y-1 pointer-events-none' : 'opacity-100 translate-y-0'}`}>
         {rows.length > 0 && (chart.chartType === 'bar' || chart.chartType === 'line') && (
           <div className="flex items-center justify-between gap-2">
             <span className="text-[13px] font-semibold text-[#334155]">
@@ -439,7 +497,7 @@ export function AnswerCard({
                 />
                 <YAxis tickFormatter={formatAxisTick} tick={{ fontSize: 11, fill: '#475569' }} width={62} />
                 <Tooltip formatter={(val) => formatIndianNumber(val, chart.yKeys?.[0] || '')} />
-                <Bar dataKey={chart.yKeys[0]} fill="#0D9488" radius={[6, 6, 0, 0]} />
+                <Bar dataKey={chart.yKeys[0]} fill="#0D9488" radius={[6, 6, 0, 0]} maxBarSize={80} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -479,7 +537,7 @@ export function AnswerCard({
                     stroke="#0D9488"
                     strokeWidth={2}
                     dot={{ r: 3 }}
-                  />
+                  />S
                 </LineChart>
               )}
             </ResponsiveContainer>
@@ -614,6 +672,7 @@ export function AnswerCard({
             </div>
           );
         })()}
+        </div>
 
         {/* Why View: Root-Cause Evidence */}
         {response.why && (
@@ -628,7 +687,7 @@ export function AnswerCard({
                     Root-Cause Evidence
                   </div>
                   <div className="text-[11px] text-[#64748B] tabular-nums">
-                    {response.why.period}
+                    {formatPeriodText(response.why.period)}
                   </div>
                 </div>
               </div>
@@ -646,7 +705,10 @@ export function AnswerCard({
 
             {response.why.evidence.length > 0 ? (
               <div className="space-y-2">
-                {response.why.evidence.map((ev, i) => {
+                {(showAllEvidence
+                  ? response.why.evidence
+                  : response.why.evidence.slice(0, 4)
+                ).map((ev, i) => {
                   const meta = {
                     store_events: {
                       label: 'Store Event',
@@ -693,6 +755,17 @@ export function AnswerCard({
                     </div>
                   );
                 })}
+                {response.why.evidence.length > 4 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllEvidence((v) => !v)}
+                    className="text-[12px] font-semibold text-[#0F766E] hover:underline pt-1"
+                  >
+                    {showAllEvidence
+                      ? 'Show fewer evidence items'
+                      : `Show all ${response.why.evidence.length} evidence items`}
+                  </button>
+                )}
               </div>
             ) : (
               <div className="rounded-xl border border-[#E2E8F0] bg-white p-3 text-xs text-[#475569]">
@@ -708,6 +781,74 @@ export function AnswerCard({
             <code>{response.sql}</code>
           </pre>
         )}
+      </div>
+
+      {/* Bottom Metadata Row: Definitions + Data Range + Verified + Cost */}
+      <div className="px-4 py-2.5 sm:px-6 border-t border-[#F1F5F9] bg-[#F8FAFC]/60 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {response.definitionsUsed.length > 0 && (
+            <>
+              <span className="text-[11px] font-medium text-[#64748B]">
+                Definitions:
+              </span>
+              {response.definitionsUsed.map((def) => (
+                <span
+                  key={def}
+                  className="inline-flex items-center rounded-full bg-white border border-[#E2E8F0] px-2 py-0.5 text-[10.5px] font-medium text-[#475569]"
+                >
+                  {def}
+                </span>
+              ))}
+            </>
+          )}
+          {(() => {
+            if (!response.sql) return null;
+            if (response.why?.period) {
+              return (
+                <span className="inline-flex items-center rounded-full bg-[#F0FDFA] border border-[#CCFBF1] px-2 py-0.5 text-[10.5px] font-medium text-[#0F766E] tabular-nums">
+                  {formatPeriodText(response.why.period)}
+                </span>
+              );
+            }
+            const rowDates =
+              chart.xKey && rows.length >= 2
+                ? rows
+                    .map((r) => String(r[chart.xKey!] ?? '').slice(0, 10))
+                    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+                    .sort()
+                : [];
+            const uniqueSqlDates = Array.from(
+              new Set(response.sql.match(/\b202\d-\d{2}-\d{2}\b/g) || [])
+            ).sort();
+
+            const label =
+              uniqueSqlDates.length >= 2
+                ? formatHumanRange(uniqueSqlDates[0], uniqueSqlDates[uniqueSqlDates.length - 1])
+                : rowDates.length >= 2 && rowDates[0] !== rowDates[rowDates.length - 1]
+                  ? formatHumanRange(rowDates[0], rowDates[rowDates.length - 1])
+                  : uniqueSqlDates.length === 1
+                    ? `Up to ${formatHumanDate(uniqueSqlDates[0])}`
+                    : 'All-time (1 Jun 2025 – 30 Nov 2026)';
+            return (
+              <span className="inline-flex items-center rounded-full bg-[#F0FDFA] border border-[#CCFBF1] px-2 py-0.5 text-[10.5px] font-medium text-[#0F766E] tabular-nums">
+                {label}
+              </span>
+            );
+          })()}
+        </div>
+
+        <div className="flex items-center gap-2 text-[11px] font-medium text-[#64748B] tabular-nums shrink-0">
+          <span
+            title="Every number in this summary was verified against the SQL query result"
+            className="inline-flex items-center gap-1 rounded-full bg-[#DCFCE7] px-2 py-0.5 text-[10.5px] font-semibold text-[#14532D]"
+          >
+            <BadgeCheck className="h-3 w-3" />
+            <span>Verified</span>
+          </span>
+          <span>
+            {rows.length} {rows.length === 1 ? 'row' : 'rows'} · {(response.latencyMs / 1000).toFixed(1)}s · ${response.costUsd.toFixed(4)}
+          </span>
+        </div>
       </div>
 
       {/* Stitch Footer Action Bar */}

@@ -362,7 +362,7 @@ export function AppShell({
 
       {/* Main Content Canvas */}
       <main className="flex-1 min-w-0 flex flex-col">
-        <div className="mx-auto w-full max-w-4xl flex-1 flex flex-col px-4 py-6 lg:px-8">
+        <div className="mx-auto w-full max-w-6xl flex-1 flex flex-col px-4 sm:px-6 lg:px-10 py-6">
           {children}
         </div>
       </main>

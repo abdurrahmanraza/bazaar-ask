@@ -1,7 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
 import { readonlyPool } from './executor';
-import { estimateCostUsd, sendLangfuseOtelTrace } from './llm';
+import { estimateCostUsd, generateWithRetry, sendLangfuseOtelTrace } from './llm';
 import { generateGroundedNarrative } from './narrative';
 import { extractNumbersFromText } from './numberChecker';
 import { ChartDecision } from './chartChooser';
@@ -117,15 +117,11 @@ Rules:
 - Make prevStartDate..prevEndDate the equal-length period immediately before startDate.`;
 
   const startMs = Date.now();
-  const res = await ai.models.generateContent({
-    model: MODEL_NAME,
-    contents: `Question: "${question}"`,
-    config: {
-      systemInstruction,
-      temperature: 0,
-      responseMimeType: 'application/json',
-    },
-  });
+  const { res, usedModel } = await generateWithRetry(
+    ai,
+    `Question: "${question}"`,
+    systemInstruction
+  );
   const endMs = Date.now();
 
   const inTok = res.usageMetadata?.promptTokenCount ?? 0;
@@ -138,7 +134,7 @@ Rules:
   await sendLangfuseOtelTrace({
     traceIdHex,
     spanName: 'why-scope-extractor',
-    model: MODEL_NAME,
+    model: usedModel,
     input: question,
     output: JSON.stringify(parsed),
     inputTokens: inTok,
